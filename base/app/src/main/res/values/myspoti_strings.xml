@@ -106,6 +106,12 @@
     <string name="local_added_to">Added to %1$s</string>
     <string name="local_playlist_empty">Add songs from Local Files with their + button.</string>
     <string name="playlist_change_refused">Spotify refused the change to this playlist</string>
+    <string name="playlist_add_reconnect">Reconnect Spotify</string>
+    <string name="playlist_add_saving">Adding to playlist…</string>
+    <string name="playlist_add_reconnect_message">Spotify did not grant permission to add to this playlist. Reconnect Spotify and try again.</string>
+    <string name="local_playlist_add_failed">Couldn’t save the song to this device’s playlist.</string>
+    <string name="ytm_playlist_load_failed">Couldn’t load your YouTube Music playlists.</string>
+    <string name="ytm_playlist_add_failed">YouTube Music couldn’t add the song to this playlist.</string>
     <string name="download_kept_by_list">Still downloaded: a downloaded playlist holds it</string>
     <string name="download_kept_by_named">Still downloaded: “%1$s” is downloaded and holds it</string>
     <string name="support_title">Support Astral</string>
@@ -161,6 +167,7 @@
     <string name="recap_minutes">%1$d minutes</string>
     <string name="recap_listens">%1$d listens</string>
     <string name="recap_sources">Spotify %1$d min • Downloads %2$d min • Local files %3$d min</string>
+    <string name="recap_source_plays">Plays: Spotify %1$d • Downloads %2$d • Local files %3$d</string>
     <string name="recap_empty">Listen for a while: your top tracks and artists will show up here.</string>
     <string name="recently_played_empty">What you play on this account shows up here.</string>
     <string name="recently_played_failed">Could not load the recently played list (%1$s)</string>

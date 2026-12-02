@@ -10,6 +10,12 @@ import kotlin.random.Random
 class ShuffleOrderTest {
     private val list = (1..40).map { "s$it" }
 
+    @Test fun anOrdinaryTapNeverEnablesSmartShuffle() {
+        assertTrue(ShuffleOrder.ordinaryAfterTap(shuffle = false, smart = false))
+        assertFalse(ShuffleOrder.ordinaryAfterTap(shuffle = true, smart = false))
+        assertFalse(ShuffleOrder.ordinaryAfterTap(shuffle = false, smart = true))
+    }
+
     @Test fun everySongOnceAndThePickedOneFirst() {
         repeat(50) { seed ->
             val order = ShuffleOrder.draw(list, "s17", Random(seed))

@@ -192,6 +192,14 @@ object YtmParse {
     /** Every card of an answer (grids and carousels), in order. */
     fun cards(answer: JsonElement): List<Item> = deep(answer, "musicTwoRowItemRenderer").mapNotNull(::twoRow)
 
+    /** The edit menu distinguishes the user's own playlists from saved public playlists. */
+    internal fun editablePlaylists(answer: JsonElement): List<Playlist> =
+        deep(answer, "musicTwoRowItemRenderer").mapNotNull { card ->
+            val menuItems = deep(card.o("menu"), "menuNavigationItemRenderer")
+            if (menuItems.none { it.o("icon")?.s("iconType") == "EDIT" }) return@mapNotNull null
+            (twoRow(card) as? Item.PlaylistItem)?.playlist
+        }.distinctBy { it.uri }
+
     /** The token of the answer's next page, when there is one. */
     fun continuation(answer: JsonElement): String? =
         deep(answer, "nextContinuationData").firstNotNullOfOrNull { it.s("continuation") }

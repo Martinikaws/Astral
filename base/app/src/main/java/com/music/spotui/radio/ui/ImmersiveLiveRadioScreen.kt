@@ -40,6 +40,7 @@ import com.music.spotui.ui.immersive.screens.ImmersiveChipRow
 fun ImmersiveLiveRadioScreen(navController: NavController) {
     val state = rememberLiveRadioState()
     val favorites = RadioFavoritesStore.list()
+    val recents = RadioFavoritesStore.recents()
     ImmersivePage(
         title = stringResource(R.string.live_radio_title),
         subtitle = stringResource(R.string.live_radio_subtitle),
@@ -60,6 +61,10 @@ fun ImmersiveLiveRadioScreen(navController: NavController) {
         if (favorites.isNotEmpty() && state.browsing) {
             item(key = "radio:favorites") { SectionHeader(stringResource(R.string.live_radio_favorites)) }
             items(favorites, key = { "fav:" + it.stationUuid }) { StationRow(it) }
+        }
+        if (recents.isNotEmpty() && state.browsing) {
+            item(key = "radio:recents") { SectionHeader(stringResource(R.string.live_radio_recents)) }
+            items(recents, key = { "recent:" + it.stationUuid }) { StationRow(it) }
         }
         item(key = "radio:section") {
             SectionHeader(

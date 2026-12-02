@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Live Radio (radio/ package): internet radio via the free radio-browser.info directory. -->
 <resources>
+    <string name="live_radio_recents">Recently played stations</string>
     <string name="live_radio_title">Live Radio</string>
     <string name="live_radio_subtitle">Internet radio stations, from the free radio-browser.info directory</string>
     <string name="live_radio_search_hint">Search stations</string>

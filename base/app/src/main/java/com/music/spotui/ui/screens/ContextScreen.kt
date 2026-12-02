@@ -25,6 +25,8 @@ import com.music.spotui.ui.components.SkeletonKind
 import com.music.spotui.ui.components.animatedRow
 import com.music.spotui.ui.components.pressable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -651,7 +653,7 @@ fun ContextScreen(navController: NavController, type: String, id: String) {
     }
 }
 
-@OptIn(ExperimentalGlideComposeApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalGlideComposeApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ContextContent(navController: NavController, vm: ContextViewModel, p: ContextPageModel) {
     val context = LocalContext.current
@@ -1080,25 +1082,28 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                             tint = shuffleTint,
                             modifier = Modifier
                                 .size(com.music.spotui.ui.components.MinTouch)
-                                .clickable(
+                                .combinedClickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                ) {
-                                    when {
-                                        // The list does not play yet: it starts shuffled, from a random song.
-                                        !isThisContext && !smart && p.tracks.isNotEmpty() -> {
+                                    onLongClickLabel = if (SmartShuffle.canPlay(p.uri)) stringResource(R.string.smart_shuffle_title) else null,
+                                    onLongClick = if (SmartShuffle.canPlay(p.uri)) {
+                                        {
+                                            if (isThisContext) SmartShuffle.toggleForPlayer(context)
+                                            else {
+                                                SmartShuffle.on.value = if (smart) null else p.uri
+                                                if (!smart) android.widget.Toast.makeText(context, R.string.smart_shuffle_on, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        if (isThisContext) SmartShuffle.tap(p.uri, shuffle, playerVm::updateShuffleState)
+                                        else if (p.tracks.isNotEmpty()) {
+                                            if (smart) SmartShuffle.on.value = null
                                             playerVm.updateShuffleState(true)
                                             vm.play(p, p.tracks.random(), sort)
                                         }
-                                        smart -> { SmartShuffle.on.value = null; playerVm.updateShuffleState(false) }
-                                        shuffle && (p.type == "playlist" || p.type == "liked") -> {
-                                            SmartShuffle.on.value = p.uri
-                                            android.widget.Toast.makeText(context, context.getString(R.string.smart_shuffle_on), android.widget.Toast.LENGTH_SHORT).show()
-                                            if (isThisContext) vm.playSmart(p, p.tracks.firstOrNull { it.id == currentSongId })
-                                        }
-                                        else -> playerVm.updateShuffleState(!shuffle)
-                                    }
-                                }
+                                    },
+                                )
                                 .wrapContentSize()
                                 .size(26.dp)
                                 .drawWithContent {
@@ -1644,6 +1649,42 @@ object SmartShuffle {
     val recommended = androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
 
     private val keepScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private var playerRequest: kotlinx.coroutines.Job? = null
+
+    fun tap(contextUri: String, shuffle: Boolean, setShuffle: (Boolean) -> Unit) {
+        val smart = on.value == contextUri
+        if (smart) {
+            playerRequest?.cancel()
+            on.value = null
+        }
+        setShuffle(com.music.spotui.di.ShuffleOrder.ordinaryAfterTap(shuffle, smart))
+    }
+
+    fun toggleForPlayer(context: android.content.Context) {
+        val uri = SongPlayer.nowPlaying.value.contextUri
+        if (!canPlay(uri) || com.music.spotui.di.LocalPlayer.active.value) return
+        if (on.value == uri) {
+            tap(uri, false) { SongPlayer.setShuffle(it) }
+            return
+        }
+        playerRequest?.cancel()
+        on.value = uri
+        val currentUri = SongPlayer.nowPlaying.value.uri
+        android.widget.Toast.makeText(context, R.string.smart_shuffle_on, android.widget.Toast.LENGTH_SHORT).show()
+        playerRequest = MyspotiRuntime.scope.launch {
+            val started = try {
+                startFor(uri, currentUri)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (!started && on.value == uri) {
+                on.value = null
+                android.widget.Toast.makeText(context, R.string.page_load_failed, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     /** [trackId] was mixed in by smart shuffle: it is not in the playlist (yet). */
     fun isRecommendation(trackId: String): Boolean = on.value != null && trackId.isNotBlank() && trackId in recommended.value
@@ -1681,12 +1722,16 @@ object SmartShuffle {
      * Smart shuffle (Spotify keeps its own for Premium): the playlist shuffled, with one of
      * Spotify's recommendations for it after every [EVERY] songs.
      */
-    suspend fun start(p: ContextPageModel, first: SongsModel?, fromPositionMs: Long? = null) {
+    suspend fun start(p: ContextPageModel, first: SongsModel?) {
+        val recs = recommendations(p)
+        if (on.value != p.uri) return
+        playMixed(p, first, recs)
+    }
+
+    private suspend fun recommendations(p: ContextPageModel): List<SongsModel> {
         val api = Graph.api
-        val state = Graph.currentSongState
-        on.value = p.uri
         val inList = p.tracks.map { it.spotifyTrackId }.toSet()
-        val recs = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             if (p.type == "liked") {
                 // Spotify's playlist extender refuses Liked Songs: the radios of a few liked songs instead.
                 p.tracks.shuffled().take(3).flatMap { api.getRecommendations(listOf(it.spotifyTrackId)).take(8) }
@@ -1694,6 +1739,10 @@ object SmartShuffle {
                 // Spotify's extender gives nothing for some playlists: the radios of a few of its songs.
                 .ifEmpty { p.tracks.shuffled().take(3).flatMap { runCatching { api.getRecommendations(listOf(it.spotifyTrackId)).take(8) }.getOrDefault(emptyList()) } }
         }.filter { it.spotifyTrackId !in inList }.distinctBy { it.spotifyTrackId }.shuffled()
+    }
+
+    private fun playMixed(p: ContextPageModel, first: SongsModel?, recs: List<SongsModel>, position: Long? = null) {
+        val state = Graph.currentSongState
         val shuffled = p.tracks.shuffled().let { list -> first?.let { f -> listOf(f) + list.filter { it.spotifyTrackId != f.spotifyTrackId } } ?: list }
         if (shuffled.isEmpty()) return
         val mixed = ArrayList<SongsModel>()
@@ -1708,15 +1757,14 @@ object SmartShuffle {
         state.updateQueue(mixed)
         val startSong = mixed.first()
         // Turned on from the player: the song playing goes on where it is, not from its start.
-        val position = fromPositionMs?.takeIf { first != null && it > 0 }
         // The song playing going on where it is stays on Spotify; a new play asks the audio-source extensions first.
         SongPlayer.playSong(startSong.url, contextUri = p.uri, order = mixed.map { "spotify:track:${it.spotifyTrackId}" }, positionMs = position,
             songs = mixed, askExtensions = position == null)
         state.updateSongState(startSong.coverUri, startSong.title, startSong.singer, true, startSong.id, 0, startSong.album)
     }
 
-    /** From the player: loads the playing list, then smart-shuffles it, the current song first. */
-    suspend fun startFor(contextUri: String): Boolean {
+    /** Prepare the new order while the current song plays and install it at the next track. */
+    private suspend fun startFor(contextUri: String, tappedTrackUri: String): Boolean {
         val api = Graph.api
         val flow = when {
             contextUri.contains(":collection") -> api.getLikedPage()
@@ -1725,16 +1773,22 @@ object SmartShuffle {
         }
         // Reported (#207): only the first 100 songs of a longer playlist were mixed. Every page now.
         val page = withContext(Dispatchers.IO) { wholeList(flow) } ?: return false
-        // Turned off, or another list started, while the list loaded.
-        if (on.value != contextUri || SongPlayer.nowPlaying.value.contextUri != contextUri) return true
-        // Read after the list: the song may have changed meanwhile.
+        val recs = recommendations(page)
+        if (!awaitTrackBoundary(contextUri, tappedTrackUri, expectedMode = contextUri)) return true
         val currentTrackId = SongPlayer.currentTrackId
-        // Reported: turning it on from the player skipped the song when it was not found in the
-        // list read, and a random one started instead; the song playing now always stays first.
         val current = page.tracks.firstOrNull { it.spotifyTrackId == currentTrackId }
             ?: SongPlayer.engineQueue.value.current?.takeIf { it.spotifyTrackId == currentTrackId }
-        start(page, current, SongPlayer.getCurrentPosition())
+        if (current == null || com.music.spotui.di.LocalPlayer.active.value) return false
+        playMixed(page, current, recs, SongPlayer.getCurrentPosition().coerceAtLeast(0L))
         return true
+    }
+
+    internal suspend fun awaitTrackBoundary(contextUri: String, currentTrackUri: String, expectedMode: String?): Boolean {
+        val next = snapshotFlow { on.value to SongPlayer.nowPlaying.value }.first { (mode, playing) ->
+            mode != expectedMode || playing.contextUri != contextUri ||
+                com.music.spotui.di.ShuffleOrder.songOver(currentTrackUri, playing.uri, "spotify:track:")
+        }
+        return next.first == expectedMode && next.second.contextUri == contextUri
     }
 }
 

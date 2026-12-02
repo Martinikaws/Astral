@@ -37,6 +37,7 @@ object RadioPlayer {
             listOf(track(station)), 0,
             context = Graph.app.getString(app.myspoti.engine.R.string.live_radio_title), contextUri = "",
         )
+        RadioFavoritesStore.played(station)
         scope.launch { RadioBrowserApi.reportClick(station.stationUuid) }
     }
 

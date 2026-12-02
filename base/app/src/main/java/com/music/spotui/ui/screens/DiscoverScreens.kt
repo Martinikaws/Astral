@@ -285,6 +285,7 @@ fun RecapScreen(navController: NavController) {
                     Text(stringResource(R.string.recap_sources,
                         src[ListenHistory.Source.SPOTIFY] ?: 0, src[ListenHistory.Source.DOWNLOAD] ?: 0, src[ListenHistory.Source.LOCAL] ?: 0),
                         color = Subtle, fontSize = 13.sp)
+                    if (recap.listens > 0) Text(recapSourcePlays(recap), color = Subtle, fontSize = 13.sp)
                 }
             }
             item { WeeklyMinutesChart() }
@@ -316,4 +317,14 @@ fun RecapScreen(navController: NavController) {
             }
         }
     }
+}
+
+@Composable
+internal fun recapSourcePlays(recap: ListenHistory.Recap): String {
+    val plays = recap.playsBySource
+    return stringResource(R.string.recap_source_plays,
+        plays[ListenHistory.Source.SPOTIFY] ?: 0,
+        plays[ListenHistory.Source.DOWNLOAD] ?: 0,
+        plays[ListenHistory.Source.LOCAL] ?: 0,
+    )
 }

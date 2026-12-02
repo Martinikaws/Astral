@@ -20,6 +20,18 @@ class RadioFavoritesStoreTest {
 
     private fun ids() = RadioFavoritesStore.list().map { it.stationUuid }
 
+    @Test fun recentStationsKeepTenDistinctPlayableStationsNewestFirst() {
+        val file = file()
+        RadioFavoritesStore.load(file)
+        (1..12).forEach { RadioFavoritesStore.played(station(it.toString())) }
+        RadioFavoritesStore.played(station("6"))
+        RadioFavoritesStore.played(station("http", "http://radio.example.com/live"))
+        RadioFavoritesStore.load(file)
+        assertEquals(listOf("6", "12", "11", "10", "9", "8", "7", "5", "4", "3"),
+            RadioFavoritesStore.recents().map { it.stationUuid })
+        assertTrue(ids().isEmpty())
+    }
+
     @Test fun favoritesAreReadBackNewestFirst() {
         val f = file()
         RadioFavoritesStore.load(f)

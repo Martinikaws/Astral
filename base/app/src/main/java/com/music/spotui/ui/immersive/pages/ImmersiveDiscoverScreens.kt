@@ -302,6 +302,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.phoneStats(
                 stringResource(R.string.recap_sources, src[ListenHistory.Source.SPOTIFY] ?: 0, src[ListenHistory.Source.DOWNLOAD] ?: 0, src[ListenHistory.Source.LOCAL] ?: 0),
                 style = Immersive.Caption, modifier = Modifier.padding(top = 8.dp),
             )
+            if (recap.listens > 0) {
+                Text(com.music.spotui.ui.screens.recapSourcePlays(recap), style = Immersive.Caption)
+            }
         }
     }
     item(key = "weekly") { ImmersiveWeeklyChart() }

@@ -52,6 +52,11 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
     override suspend fun playlists(): List<Playlist> =
         YtmParse.cards(api.browse(LIKED_PLAYLISTS)).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
 
+    suspend fun editablePlaylists(): List<Playlist> = YtmParse.editablePlaylists(api.browse(LIKED_PLAYLISTS))
+
+    suspend fun addToPlaylist(playlistUri: Uri, trackUri: Uri) =
+        api.addToPlaylist(idOf(playlistUri, "playlist"), idOf(trackUri, "track"))
+
     override suspend fun playlistTracks(uri: Uri, offset: Int, limit: Int): Page<Track> = page("VL" + idOf(uri, "playlist"), offset, limit)
 
     override suspend fun history(limit: Int): List<Track> =

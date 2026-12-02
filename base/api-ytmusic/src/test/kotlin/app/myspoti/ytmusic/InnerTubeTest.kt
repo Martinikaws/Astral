@@ -4,6 +4,7 @@ import app.myspoti.api.account.SignedOut
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -72,6 +73,21 @@ class InnerTubeTest {
         assertTrue(runCatching { api(rec, cookies = "PREF=x").browse("VLLM") }.exceptionOrNull() is SignedOut)
         assertTrue(runCatching { api(rec, cookies = null).search("q") }.exceptionOrNull() is SignedOut)
         assertTrue(rec.requests.isEmpty())
+    }
+
+    @Test fun `playlist edit sends one video and checks the response`() = runTest {
+        val rec = Recorded { _, _ ->
+            """{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":"vidAAAAAAA1"}}]}"""
+        }
+        api(rec).addToPlaylist("VLPLroadmix0001", "vidAAAAAAA1")
+        val (request, body) = rec.requests.single()
+        val json = Json.parseToJsonElement(body).jsonObject
+        val action = json["actions"]!!.jsonArray.single().jsonObject
+        assertEquals("/youtubei/v1/browse/edit_playlist", request.url.encodedPath)
+        assertEquals("PLroadmix0001", json["playlistId"]!!.jsonPrimitive.content)
+        assertEquals("ACTION_ADD_VIDEO", action["action"]!!.jsonPrimitive.content)
+        assertEquals("vidAAAAAAA1", action["addedVideoId"]!!.jsonPrimitive.content)
+        assertTrue(runCatching { api(rec).addToPlaylist("PLroadmix0001", "vidBBBBBBB2") }.exceptionOrNull() is java.io.IOException)
     }
 
     @Test fun `liked songs follow the next pages until enough are there`() = runTest {

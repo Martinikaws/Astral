@@ -388,6 +388,18 @@ changed:
 - `base/app/src/main/java/com/music/spotui/ui/immersive/squared/screens/SquaredCollectionScreen.kt`: the Mix pill and
   Mix play button, redrawn with Astral's Squared components.
 
+### Sonar, GPL-3.0
+
+Source checkout at `3a67ca1`.
+
+The Sonar app's Spotify playlist permission handling, enhanced LRC parser,
+recent radio station ordering and recap source counts were adapted for
+Astral's existing data and UI.
+The YouTube Music playlist edit request and response check are adapted from
+Sonar's InnerTube implementation, based on Metrolist. The Squared player's
+Shuffle gesture follows Sonar's player. These adaptations are distributed
+under GPL-3.0. The licence text is in `LICENSE`.
+
 ## Design references: no code or assets copied
 
 Astral's Starry Night backdrop, its Glassify and LiquidMusic looks, its Spicy Lyrics-style display, its

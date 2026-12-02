@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +73,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -357,6 +357,7 @@ fun PlayerScreen(
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
+    onToggleSmartShuffle: (() -> Unit)?,
     onCycleRepeat: () -> Unit,
     queue: List<QueueEntry>,
     lyrics: com.music.spotui.ui.immersive.squared.Lyrics?,
@@ -1701,6 +1702,7 @@ fun PlayerScreen(
                             onNext = onNext,
                             onPrevious = onPrevious,
                             onToggleShuffle = onToggleShuffle,
+                            onToggleSmartShuffle = onToggleSmartShuffle,
                             onCycleRepeat = onCycleRepeat,
                             toggles = chrome,
                         )
@@ -2370,6 +2372,7 @@ internal fun Controls(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
+    onToggleSmartShuffle: (() -> Unit)?,
     onCycleRepeat: () -> Unit,
     /**
      * How much of shuffle and repeat is showing, 0 to 1: they step aside with
@@ -2394,6 +2397,7 @@ internal fun Controls(
                     description = stringResource(if (state.smartShuffle) R.string.squared_smart_shuffle else R.string.squared_shuffle_play),
                     active = state.shuffleEnabled,
                     smart = state.smartShuffle,
+                    onLongClick = onToggleSmartShuffle.takeIf { togglesOn },
                     onClick = { if (togglesOn) onToggleShuffle() },
                 )
             }
@@ -2590,16 +2594,26 @@ private val ConnectedInk = androidx.compose.ui.graphics.Color(0xFF1ED760)
 /** The same green for "this one is already in a playlist of yours". */
 private val SavedInk = ConnectedInk
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ToggleIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     active: Boolean,
     smart: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val state = stringResource(if (active) R.string.toggle_state_on else R.string.toggle_state_off)
-    IconButton(onClick = onClick, modifier = Modifier.semantics { stateDescription = state }) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClick = onClick,
+            onLongClickLabel = if (onLongClick != null) stringResource(R.string.smart_shuffle_title) else null,
+            onLongClick = onLongClick,
+        ).semantics { stateDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.size(if (smart) 28.dp else 22.dp)) {
         Icon(
             icon,

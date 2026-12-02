@@ -8,6 +8,8 @@ import kotlin.random.Random
  * the song playing in the order.
  */
 internal object ShuffleOrder {
+    fun ordinaryAfterTap(shuffle: Boolean, smart: Boolean): Boolean = !shuffle && !smart
+
     /** [now] playing means [waitedOut] is over: another song, an ad in between does not count. */
     fun songOver(waitedOut: String?, now: String, songPrefix: String): Boolean =
         waitedOut != null && now != waitedOut && now.startsWith(songPrefix)

@@ -5,8 +5,6 @@ import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.AppMuted
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -27,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,13 +44,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.engine.R
+import app.myspoti.api.best
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 import com.music.spotui.data.api.EditablePlaylist
 import com.music.spotui.data.api.EditablePlaylists
+import com.music.spotui.data.api.PlaylistAddResult
 import com.music.spotui.data.api.SpotifySync
+import com.music.spotui.data.catalog.CatalogRuntime
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.di.YtmRuntime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+internal val SongsModel.ytmPlaylistTrackUri: String?
+    get() = url.removePrefix(CatalogRuntime.PLAY_PREFIX).takeIf { it.startsWith("ytmusic:track:") }
 
 /**
  * "Add to another playlist": one tap copies the track into a playlist the user picks.
@@ -71,50 +79,104 @@ fun AddToPlaylistSheet(
     onMoved: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // The last list at once, read again behind it.
-    var playlists by remember { mutableStateOf(EditablePlaylists.cachedWithCovers()) }
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        // Folders flattened: adding to a playlist does not need the folder tree.
-        playlists = EditablePlaylists.loadWithCovers()
+    val ytmUri = song.ytmPlaylistTrackUri
+    val youtubeMusic = ytmUri != null
+    var signIn by remember { mutableStateOf(false) }
+    var signedIn by remember(youtubeMusic) { mutableStateOf(YtmRuntime.signedIn) }
+    LaunchedEffect(youtubeMusic, signIn) {
+        if (youtubeMusic && !signIn) {
+            signedIn = try {
+                YtmRuntime.account.refreshSignIn()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
+    // The last list at once, read again behind it.
+    var playlists by remember(youtubeMusic) { mutableStateOf(if (youtubeMusic) null else EditablePlaylists.cachedWithCovers()) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(youtubeMusic, signedIn) {
+        // Folders flattened: adding to a playlist does not need the folder tree.
+        if (!youtubeMusic) {
+            playlists = EditablePlaylists.loadWithCovers()
+        } else if (signedIn) {
+            playlists = try {
+                YtmRuntime.account.library.editablePlaylists().map {
+                    EditablePlaylist(it.uri, it.name, it.trackCount, it.images.best(160)?.url)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.ytm_playlist_load_failed, Toast.LENGTH_SHORT).show()
+                emptyList()
+            }
+        } else {
+            playlists = emptyList()
+        }
+    }
+    if (signIn) YtmSignInDialog { signIn = false }
     // Filtered in one pass; accent-insensitive like the other "find" fields of the app.
     val shown = remember(playlists, query) {
         playlists.orEmpty().filter { it.id != excludePlaylistId && matchesFind(query, it.name) }
     }
 
     var submitted by remember { mutableStateOf(false) }
+    var reconnect by remember { mutableStateOf(false) }
+    if (reconnect) PlaylistReconnectDialog { reconnect = false }
     fun addTo(playlist: EditablePlaylist) {
         if (submitted) return
         submitted = true
-        onDismiss()
-        SpotifySync.addTrackToPlaylist(context, playlist.id, song.spotifyTrackId) { ok ->
-            if (ok && onMoved != null && excludePlaylistId != null) {
+        if (ytmUri != null) {
+            app.myspoti.host.android.MyspotiRuntime.scope.launch {
+                val added = try {
+                    YtmRuntime.account.library.addToPlaylist(playlist.id, ytmUri)
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                submitted = false
+                val message = if (added) context.getString(R.string.local_added_to, playlist.name)
+                    else context.getString(R.string.ytm_playlist_add_failed)
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                if (added) onDismiss()
+            }
+            return
+        }
+        SpotifySync.addTrackWithResult(context, playlist.id, song.spotifyTrackId) { result ->
+            submitted = false
+            if (result == PlaylistAddResult.RECONNECT) {
+                reconnect = true
+                return@addTrackWithResult
+            }
+            if (result == PlaylistAddResult.ADDED) onDismiss()
+            if (result == PlaylistAddResult.ADDED && onMoved != null && excludePlaylistId != null) {
                 SpotifySync.removeRowFromPlaylist(context, excludePlaylistId, song.spotifyTrackId, song.rowUid) { removed ->
                     if (removed) onMoved()
                     val label = if (removed) R.string.playlist_moved_to else R.string.playlist_copied_only
                     Toast.makeText(context, context.getString(label, playlist.name), Toast.LENGTH_LONG).show()
                 }
-                return@addTrackToPlaylist
+                return@addTrackWithResult
             }
-            // The write runs on the main dispatcher already; posted anyway so the toast
-            // survives the sheet's teardown.
-            Handler(Looper.getMainLooper()).post {
-                val text = if (ok) context.getString(R.string.local_added_to, playlist.name)
-                else context.getString(R.string.playlist_change_refused)
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-            }
+            Toast.makeText(context, context.playlistAddMessage(result, playlist.name), Toast.LENGTH_SHORT).show()
         }
     }
 
     com.music.spotui.ui.components.LookSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitted) onDismiss() },
         sheetState = sheetState,
         containerColor = tone(0xFF1A1A1A),
     ) {
         Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
             Text(
-                stringResource(if (onMoved != null) R.string.playlist_move_to_another else R.string.context_menu_add_to_another_playlist),
+                stringResource(when {
+                    onMoved != null -> R.string.playlist_move_to_another
+                    youtubeMusic -> R.string.context_menu_add_to_playlist
+                    else -> R.string.context_menu_add_to_another_playlist
+                }),
                 color = AppText,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -130,6 +192,9 @@ fun AddToPlaylistSheet(
             )
             val list = playlists
             when {
+                youtubeMusic && !signedIn -> TextButton(onClick = { signIn = true }) {
+                    Text(stringResource(R.string.settings_ytm_sign_in_title))
+                }
                 list == null -> Text(
                     stringResource(R.string.loading_playlists),
                     color = androidx.compose.ui.graphics.Color.Gray, fontSize = 14.sp,
@@ -150,6 +215,33 @@ fun AddToPlaylistSheet(
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+internal fun Context.playlistAddMessage(result: PlaylistAddResult, name: String): String = when (result) {
+    PlaylistAddResult.ADDED -> getString(R.string.local_added_to, name)
+    PlaylistAddResult.FAILED -> getString(R.string.playlist_change_refused)
+    PlaylistAddResult.RECONNECT -> getString(R.string.playlist_add_reconnect_message)
+}
+
+@Composable
+internal fun PlaylistReconnectDialog(onDismiss: () -> Unit) {
+    LookAlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = tone(0xFF282828),
+        title = { Text(stringResource(R.string.playlist_add_reconnect), color = AppText) },
+        text = { Text(stringResource(R.string.playlist_add_reconnect_message), color = AppMuted) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                val runtime = app.myspoti.host.android.MyspotiRuntime
+                runtime.scope.launch {
+                    runtime.spotify.http.forgetWebToken()
+                    runtime.host.reload()
+                }
+            }) { Text(stringResource(R.string.playlist_add_reconnect)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
 }
 
 @OptIn(ExperimentalGlideComposeApi::class)

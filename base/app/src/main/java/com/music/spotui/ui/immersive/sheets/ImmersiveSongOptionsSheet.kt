@@ -59,6 +59,7 @@ import com.music.spotui.ui.components.AddToPlaylistSheet
 import com.music.spotui.ui.components.CreditsSheet
 import com.music.spotui.ui.components.DownloadBadge
 import com.music.spotui.ui.components.SavedInSheet
+import com.music.spotui.ui.components.ytmPlaylistTrackUri
 import com.music.spotui.ui.components.ShareTarget
 import com.music.spotui.ui.immersive.sheets.ImmersiveSleepTimerSheet as SleepTimerSheet
 import com.music.spotui.ui.components.SpeedSheet
@@ -147,7 +148,10 @@ fun ImmersiveSongOptionsSheet(
             toast(context.getString(if (liked) R.string.snackbar_removed_from_liked_songs else R.string.snackbar_added_to_liked_songs))
             onDismiss()
         }
-        ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId) { showSavedIn = true }
+        val youtubeMusic = song.ytmPlaylistTrackUri != null
+        ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId || youtubeMusic) {
+            if (youtubeMusic) showAddTo = true else showSavedIn = true
+        }
         ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_another_playlist), enabled = hasId) { showAddTo = true }
         if (onMoveToTop != null) {
             ImmersiveSheetRow(Icons.Rounded.ArrowUpward, stringResource(R.string.playlist_move_to_top)) { onDismiss(); onMoveToTop() }

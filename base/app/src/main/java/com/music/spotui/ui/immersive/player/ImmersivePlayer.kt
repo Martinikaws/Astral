@@ -882,6 +882,7 @@ private fun PlayerControlsBlock(
         onToggleLyrics = onToggleLyrics,
         onToggleQueue = onToggleQueue,
         onToggleShuffle = actions.toggleShuffle,
+        onToggleSmartShuffle = actions.toggleSmartShuffle,
         onCycleRepeat = actions.cycleRepeat,
         onOpenDevices = onOpenDevices,
     )
@@ -927,7 +928,7 @@ private fun LandscapePlayer(
                 // With a side pane the cover stays: the panels open in the third column.
                 Crossfade(targetState = if (sidePane) Panel.NONE else panel, animationSpec = tween(250), modifier = Modifier.fillMaxSize(), label = "playerLandscapePanel") { shown ->
                     when (shown) {
-                        Panel.LYRICS -> ImmersiveLyricsPanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp))
+                        Panel.LYRICS -> ImmersiveLyricsPanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp), sharedBackdrop = true)
                         Panel.QUEUE -> ImmersiveQueuePanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp))
                         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Box(
@@ -979,7 +980,7 @@ private fun LandscapePlayer(
             if (sidePane && panel != Panel.NONE) Box(Modifier.weight(1.1f).fillMaxHeight()) {
                 Crossfade(targetState = panel, animationSpec = tween(250), modifier = Modifier.fillMaxSize(), label = "playerSidePane") { shown ->
                     when (shown) {
-                        Panel.LYRICS -> ImmersiveLyricsPanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp))
+                        Panel.LYRICS -> ImmersiveLyricsPanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp), sharedBackdrop = true)
                         Panel.QUEUE -> ImmersiveQueuePanel(Modifier.fillMaxSize(), PaddingValues(vertical = 4.dp))
                         else -> Box(Modifier.fillMaxSize())
                     }

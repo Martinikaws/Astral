@@ -94,6 +94,8 @@ fun AddSongsScreen(page: ContextPageModel, onClose: (added: Boolean) -> Unit) {
     val playlistId = page.uri.substringAfterLast(':')
     val inList = remember(page.uri) { page.tracks.mapTo(HashSet()) { it.spotifyTrackId } }
     val added = remember { mutableStateListOf<String>() }
+    var reconnect by remember { mutableStateOf(false) }
+    if (reconnect) PlaylistReconnectDialog { reconnect = false }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SongsModel>?>(null) }
     var suggestions by remember { mutableStateOf<List<SongsModel>?>(null) }
@@ -175,11 +177,12 @@ fun AddSongsScreen(page: ContextPageModel, onClose: (added: Boolean) -> Unit) {
                             if (there) return@AddSongRow
                             added += song.spotifyTrackId
                             com.music.spotui.di.Haptics.confirm()
-                            com.music.spotui.data.api.SpotifySync.addTrackToPlaylist(context, playlistId, song.spotifyTrackId) { ok ->
-                                if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            com.music.spotui.data.api.SpotifySync.addTrackWithResult(context, playlistId, song.spotifyTrackId) { result ->
+                                if (result != com.music.spotui.data.api.PlaylistAddResult.ADDED) {
                                     added -= song.spotifyTrackId
-                                    android.widget.Toast.makeText(context, context.getString(R.string.playlist_change_refused), android.widget.Toast.LENGTH_SHORT).show()
                                 }
+                                if (result == com.music.spotui.data.api.PlaylistAddResult.RECONNECT) reconnect = true
+                                else android.widget.Toast.makeText(context, context.playlistAddMessage(result, page.name), android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     }

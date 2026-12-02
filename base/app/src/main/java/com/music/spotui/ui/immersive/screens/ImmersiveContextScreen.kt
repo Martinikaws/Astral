@@ -429,25 +429,24 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
         else -> Unit
     }
     fun toggleSmart() {
-        if (smart) {
+        if (isThisContext) {
+            SmartShuffle.toggleForPlayer(context)
+        } else if (smart) {
             SmartShuffle.on.value = null
-            playerVm.updateShuffleState(false)
         } else {
             SmartShuffle.on.value = p.uri
             Toast.makeText(context, context.getString(R.string.immersive_detail_smart_shuffle_on), Toast.LENGTH_SHORT).show()
-            if (isThisContext) vm.playSmart(p, p.tracks.firstOrNull { it.id == currentSongId })
         }
     }
-    // What the Shuffle pill does: start the list shuffled from a random song, and every tap again
-    // jumps to another random one, as the official app's big shuffle button did (asked on
-    // Discord: in 2.2.0 a tap while the list played only turned shuffle on or off). Turning
-    // shuffle off is the player's shuffle button; smart shuffle has its own button under the pill.
     fun onShuffle() {
         if (p.tracks.isEmpty()) return
-        if (smart) return vm.playSmart(p, null)
+        if (isThisContext) {
+            SmartShuffle.tap(p.uri, shuffle, playerVm::updateShuffleState)
+            return
+        }
+        if (smart) SmartShuffle.on.value = null
         playerVm.updateShuffleState(true)
-        val others = if (isThisContext) p.tracks.filter { it.id != currentSongId } else p.tracks
-        vm.play(p, others.ifEmpty { p.tracks }.random(), sort)
+        vm.play(p, p.tracks.random(), sort)
     }
 
     val listState = rememberLazyListState()
@@ -880,7 +879,7 @@ private fun ContextHeader(
                     text = stringResource(R.string.immersive_shell_shuffle),
                     icon = if (shuffled && smart) Icons.Rounded.AutoAwesome else Icons.Rounded.Shuffle,
                     onClick = onShuffle,
-                    // Lit while this list plays shuffled (or smart-shuffled): a tap then plays another random song.
+                    // Lit while this list is playing in either shuffle mode.
                     filled = shuffled,
                     modifier = Modifier.weight(1f, fill = false).widthIn(max = 240.dp).fillMaxWidth(),
                 )

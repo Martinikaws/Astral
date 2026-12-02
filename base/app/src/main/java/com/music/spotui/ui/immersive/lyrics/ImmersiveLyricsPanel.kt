@@ -190,6 +190,8 @@ fun ImmersiveLyricsPanel(
     showControls: Boolean = true,
     /** Keep the device screen on while synced lyrics play. Off in the car's window: it must not hold the phone awake. */
     keepScreenOn: Boolean = true,
+    /** In the wide player, use the backdrop behind both the player and the lyrics. */
+    sharedBackdrop: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { StarryNightPref.init(context); AstralThemePref.init(context); SpicyBackgroundPref.init(context); true }
@@ -322,7 +324,7 @@ fun ImmersiveLyricsPanel(
                 }
 
                 Box(Modifier.fillMaxSize()) {
-                    if (!useSpicy) SpicyPanelBackdrop(
+                    if (!useSpicy && !sharedBackdrop) SpicyPanelBackdrop(
                         meshColors = meshColors,
                         customSpicy = customSpicy,
                         starryActive = starryActive,

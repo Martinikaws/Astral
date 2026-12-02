@@ -27,6 +27,7 @@ import androidx.navigation.NavController
 import app.myspoti.engine.R
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.di.SongPlayer
+import com.music.spotui.di.LocalPlayer
 import com.music.spotui.ui.navigation.PlayerSheet
 import com.music.spotui.ui.screens.SmartShuffle
 import com.music.spotui.ui.screens.nowPlayingSong
@@ -99,6 +100,7 @@ class ImmersivePlayerActions(
     val previous: () -> Unit = {},
     val seekTo: (Long) -> Unit = {},
     val toggleShuffle: () -> Unit = {},
+    val toggleSmartShuffle: (() -> Unit)? = null,
     val cycleRepeat: () -> Unit = {},
     val toggleLike: () -> Unit = {},
     /** Opens the album of the playing track. */
@@ -210,24 +212,11 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
             next = { SongPlayer.swipeNext() },
             previous = { SongPlayer.previous() },
             seekTo = { SongPlayer.seekTo(it) },
-            // As in the Classic player: off → shuffle → smart shuffle (playlists, Liked Songs) → off.
             toggleShuffle = {
-                val ctx = SongPlayer.nowPlaying.value.contextUri
-                when {
-                    SmartShuffle.on.value != null && SmartShuffle.on.value == ctx -> { SmartShuffle.on.value = null; vm.updateShuffleState(false) }
-                    vm.shuffleState.value && SmartShuffle.canPlay(ctx) -> {
-                        SmartShuffle.on.value = ctx
-                        Toast.makeText(context, context.getString(R.string.smart_shuffle_on), Toast.LENGTH_SHORT).show()
-                        smartScope.launch {
-                            if (!SmartShuffle.startFor(ctx)) {
-                                SmartShuffle.on.value = null
-                                Toast.makeText(context, context.getString(R.string.page_load_failed), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                    else -> vm.updateShuffleState(!vm.shuffleState.value)
-                }
+                SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri, vm.shuffleState.value, vm::updateShuffleState)
             },
+            // toggleForPlayer checks what is playing at press time; this builder runs once per screen.
+            toggleSmartShuffle = { SmartShuffle.toggleForPlayer(context) },
             cycleRepeat = { SongPlayer.cycleRepeat() },
             toggleLike = {
                 val on = !vm.likeState.value

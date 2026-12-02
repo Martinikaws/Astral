@@ -181,14 +181,18 @@ object AppShuffle {
         return true
     }
 
-    /** Shuffle changed while paused: what [due] holds plays at the next play (SongPlayer.play). True: done here. */
+    /** Apply a pending change on resume only if the player has already advanced. */
     fun resume(): Boolean {
-        val d = synchronized(this) { dueAfter = null; due.also { due = null } } ?: return false
+        val d = synchronized(this) {
+            if (!ShuffleOrder.songOver(dueAfter, SongPlayer.nowPlaying.value.uri, TRACK)) return false
+            dueAfter = null
+            due.also { due = null }
+        } ?: return false
         return d()
     }
 
     private fun whenPlaying(block: () -> Boolean) {
-        val after = SongPlayer.nowPlaying.value.uri.takeIf { SongPlayer.isPlaying() }
+        val after = SongPlayer.nowPlaying.value.uri
         synchronized(this) { due = block; dueAfter = after }
     }
 

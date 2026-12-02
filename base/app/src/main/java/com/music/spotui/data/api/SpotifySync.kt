@@ -3,6 +3,10 @@ package com.music.spotui.data.api
 import android.content.Context
 import android.util.Log
 import app.myspoti.host.android.MyspotiRuntime
+import app.myspoti.spotify.bridge.BridgeException
+import app.myspoti.spotify.gql.GqlException
+import app.myspoti.spotify.gql.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,13 +27,19 @@ object SpotifySync {
     private val api get() = MyspotiRuntime.api
 
     fun addTrackToPlaylist(context: Context, playlistId: String, trackId: String, onDone: (Boolean) -> Unit = {}) {
-        if (playlistId.isBlank() || trackId.isBlank()) { onDone(false); return }
+        addTrackWithResult(context, playlistId, trackId) { onDone(it == PlaylistAddResult.ADDED) }
+    }
+
+    internal fun addTrackWithResult(context: Context, playlistId: String, trackId: String, onDone: (PlaylistAddResult) -> Unit) {
+        if (playlistId.isBlank() || trackId.isBlank()) { onDone(PlaylistAddResult.FAILED); return }
         scope.launch {
-            val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", listOf("spotify:track:$trackId")) }
-                .onFailure { Log.w(TAG, "add $trackId to $playlistId failed: ${it.message}") }.isSuccess
-            if (ok) { membershipCache[playlistId]?.add(trackId); Api.invalidatePlaylist(playlistId) }
-            if (ok) com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
-            onDone(ok)
+            val result = addPlaylistItems(playlistId, listOf("spotify:track:$trackId"))
+            if (result == PlaylistAddResult.ADDED) {
+                membershipCache[playlistId]?.add(trackId)
+                Api.invalidatePlaylist(playlistId)
+                com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
+            }
+            onDone(result)
         }
     }
 
@@ -38,17 +48,40 @@ object SpotifySync {
      * the user's playlists, in 100-song requests. Run in the app's scope so closing the sheet
      * does not cancel it. [onDone] gets whether Spotify took all of it.
      */
-    fun addUrisToPlaylist(context: Context, playlistId: String, uris: List<String>, onDone: (Boolean) -> Unit = {}) {
-        if (playlistId.isBlank() || uris.isEmpty()) { onDone(false); return }
+    internal fun addUrisWithResult(context: Context, playlistId: String, uris: List<String>, onDone: (PlaylistAddResult) -> Unit) {
+        if (playlistId.isBlank() || uris.isEmpty()) { onDone(PlaylistAddResult.FAILED); return }
         scope.launch {
-            val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", uris) }
-                .onFailure { Log.w(TAG, "add ${uris.size} songs to $playlistId failed: ${it.message}") }.isSuccess
+            val result = addPlaylistItems(playlistId, uris)
             // Part of it may be in even when refused: read the playlist again when asked.
             membershipCache.remove(playlistId); Api.invalidatePlaylist(playlistId)
             com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
-            onDone(ok)
+            onDone(result)
         }
     }
+
+    private suspend fun addPlaylistItems(playlistId: String, uris: List<String>): PlaylistAddResult {
+        try {
+            api.playlists.addTracks("spotify:playlist:$playlistId", uris)
+            return PlaylistAddResult.ADDED
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Spotify playlist add failed (${failure.javaClass.simpleName})")
+            val permission = generateSequence<Throwable>(failure) { it.cause }.take(8).any { cause ->
+                when (cause) {
+                    is HttpException -> playlistAddPermissionFailure(cause.code, cause.message)
+                    is GqlException, is BridgeException -> playlistAddPermissionFailure(
+                        spotifyHttpStatus.find(cause.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull(),
+                        cause.message,
+                    )
+                    else -> false
+                }
+            }
+            return if (permission) PlaylistAddResult.RECONNECT else PlaylistAddResult.FAILED
+        }
+    }
+
+    private val spotifyHttpStatus = Regex("""\bHTTP\s+(\d{3})\b""", RegexOption.IGNORE_CASE)
 
     /**
      * Likes many songs at once (a whole playlist or album, read beforehand), [LIKE_CHUNK] a request.
@@ -151,8 +184,18 @@ object SpotifySync {
      * a refused creation takes the row away again.
      */
     fun createPlaylistWithTrack(context: Context, name: String, trackId: String, folderUri: String? = null, onDone: (Boolean) -> Unit = {}) {
+        createPlaylistWithResult(context, name, trackId, folderUri) { onDone(it == PlaylistAddResult.ADDED) }
+    }
+
+    internal fun createPlaylistWithResult(
+        context: Context,
+        name: String,
+        trackId: String,
+        folderUri: String?,
+        onDone: (PlaylistAddResult) -> Unit,
+    ) {
         val title = name.trim()
-        if (title.isBlank()) { onDone(false); return }
+        if (title.isBlank()) { onDone(PlaylistAddResult.FAILED); return }
         val app = context.applicationContext
         val placeholderId = LibraryEdits.PENDING_PREFIX + pendingIds.incrementAndGet()
         val edit = LibraryEdits.Add(folderUri, LibraryEntry(
@@ -161,7 +204,7 @@ object SpotifySync {
             coverUri = "", isPlaylist = true, uri = placeholderId,
             addedAt = java.time.Instant.now().toString(),
         ))
-        var trackAdded = true
+        var result = PlaylistAddResult.ADDED
         LibraryEdits.run(context, edit, write = {
             val uri = api.playlists.create(title, folderUri)
             LibraryEdits.resolve(edit, edit.entry.copy(spotifyId = uri.substringAfterLast(':'), uri = uri))
@@ -169,11 +212,11 @@ object SpotifySync {
             folderUri?.let { Api.HomeCache.folders.remove(it) }
             if (trackId.isNotBlank()) {
                 // The playlist exists now: a refused track must not take its row away again.
-                trackAdded = runCatching { api.playlists.addTracks(uri, listOf("spotify:track:$trackId")) }
-                    .onFailure { Log.w(TAG, "add $trackId to new playlist '$title' failed: ${it.message}") }.isSuccess
-                if (trackAdded) membershipCache[uri.substringAfterLast(':')] = ConcurrentHashMap.newKeySet<String>().apply { add(trackId) }
+                val playlistId = uri.substringAfterLast(':')
+                result = addPlaylistItems(playlistId, listOf("spotify:track:$trackId"))
+                if (result == PlaylistAddResult.ADDED) membershipCache[playlistId] = ConcurrentHashMap.newKeySet<String>().apply { add(trackId) }
             }
-        }, onDone = { ok -> onDone(ok && trackAdded) })
+        }, onDone = { ok -> onDone(if (ok) result else PlaylistAddResult.FAILED) })
     }
 
     private suspend fun allTracks(uri: String): List<app.myspoti.api.Track> {

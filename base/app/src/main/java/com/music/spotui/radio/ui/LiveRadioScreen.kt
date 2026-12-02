@@ -69,6 +69,7 @@ import com.music.spotui.ui.theme.headerTint
 fun LiveRadioScreen(navController: NavController) {
     val state = rememberLiveRadioState()
     val favorites = RadioFavoritesStore.list()
+    val recents = RadioFavoritesStore.recents()
     val starryEnabled by com.music.spotui.data.preferences.StarryNightPref.enabled.collectAsState()
     val pageBg = if (starryEnabled && AppBackground == Color.Transparent) Color.Transparent else AppBackground
 
@@ -101,6 +102,12 @@ fun LiveRadioScreen(navController: NavController) {
                     StationRow(s)
                 }
                 item { Spacer(Modifier.height(8.dp)) }
+            }
+            if (recents.isNotEmpty() && state.browsing) {
+                item { SectionTitle(stringResource(R.string.live_radio_recents)) }
+                itemsIndexed(recents, key = { _, station -> "recent-${station.stationUuid}" }) { _, station ->
+                    StationRow(station)
+                }
             }
 
             if (state.genres.isNotEmpty()) item {

@@ -340,10 +340,12 @@ object SongPlayer {
         // the list's own order comes back here.
         scope.launch {
             var was = com.music.spotui.ui.screens.SmartShuffle.on.value
-            androidx.compose.runtime.snapshotFlow { com.music.spotui.ui.screens.SmartShuffle.on.value }.collect { now ->
+            androidx.compose.runtime.snapshotFlow { com.music.spotui.ui.screens.SmartShuffle.on.value }.collectLatest { now ->
                 val ended = was.takeIf { now == null }
                 was = now
-                if (ended != null) endSmartShuffle(ended)
+                if (ended != null && smartPlayed == ended &&
+                    com.music.spotui.ui.screens.SmartShuffle.awaitTrackBoundary(ended, _nowPlaying.value.uri, expectedMode = null)
+                ) endSmartShuffle(ended)
             }
         }
         scope.launch { api.library.changes.collect { refreshCurrentLiked() } }

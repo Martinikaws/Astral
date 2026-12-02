@@ -1259,6 +1259,7 @@ fun SpotifySeekBar(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PlayerFull(
     songPlayingState: Boolean,
@@ -1271,7 +1272,8 @@ fun PlayerFull(
     compact: Boolean = false,
 ) {
     val smartOn = SmartShuffle.on.value != null && SmartShuffle.on.value == SongPlayer.nowPlaying.value.contextUri
-    val smartScope = androidx.compose.runtime.rememberCoroutineScope()
+    val canSmartShuffle = SmartShuffle.canPlay(SongPlayer.nowPlaying.value.contextUri) &&
+        !com.music.spotui.di.LocalPlayer.active.value
 
 
 
@@ -1290,24 +1292,16 @@ fun PlayerFull(
         Icon(
             modifier = Modifier
                 .size(com.music.spotui.ui.components.MinTouch)
-                .pressable {
-                    // As in Spotify: off → shuffle → smart shuffle (playlists, Liked Songs) → off.
-                    val ctx = SongPlayer.nowPlaying.value.contextUri
-                    when {
-                        smartOn -> { SmartShuffle.on.value = null; playerViewModel.updateShuffleState(false) }
-                        shuffle && SmartShuffle.canPlay(ctx) -> {
-                            SmartShuffle.on.value = ctx
-                            android.widget.Toast.makeText(context, context.getString(R.string.smart_shuffle_on), android.widget.Toast.LENGTH_SHORT).show()
-                            smartScope.launch {
-                                if (!SmartShuffle.startFor(ctx)) {
-                                    SmartShuffle.on.value = null
-                                    android.widget.Toast.makeText(context, context.getString(R.string.page_load_failed), android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                        else -> playerViewModel.updateShuffleState(!shuffle)
-                    }
-                }
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = if (canSmartShuffle) stringResource(R.string.smart_shuffle_title) else null,
+                    onLongClick = if (canSmartShuffle) { { SmartShuffle.toggleForPlayer(context) } } else null,
+                    onClick = {
+                        SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri, playerViewModel.shuffleState.value, playerViewModel::updateShuffleState)
+                    },
+                )
                 .wrapContentSize()
                 .size(28.dp)
                 .drawWithContent {

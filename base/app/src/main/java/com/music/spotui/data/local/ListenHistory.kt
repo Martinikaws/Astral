@@ -150,6 +150,7 @@ object ListenHistory {
         val topTracks: List<Ranked>,
         val topArtists: List<Ranked>,
         val topAlbums: List<Ranked>,
+        val playsBySource: Map<Source, Int> = emptyMap(),
     )
 
     /** One calendar week of listening: its first day (local midnight, epoch ms) and the minutes played in it. */
@@ -197,8 +198,10 @@ object ListenHistory {
         .take(10)
 
     /** Totals and top lists for listens since [sinceMs]. */
-    fun recap(sinceMs: Long): Recap {
-        val list = all().filter { it.atMs >= sinceMs }
+    fun recap(sinceMs: Long): Recap = summarize(all(), sinceMs)
+
+    internal fun summarize(history: List<Listen>, sinceMs: Long): Recap {
+        val list = history.filter { it.atMs >= sinceMs }
         fun rank(group: (Listen) -> String, subtitle: (Listen) -> String) = list.groupBy(group)
             .filterKeys { it.isNotBlank() }
             .map { (name, l) -> Ranked(name, subtitle(l.first()), l.first().cover, l.size, l.sumOf { it.playedMs } / 60_000) }
@@ -211,6 +214,7 @@ object ListenHistory {
             topTracks = rank({ it.title + "\u0000" + it.artist }, { it.artist }).map { it.copy(name = it.name.substringBefore('\u0000')) },
             topArtists = rankArtists(list),
             topAlbums = rank({ it.album }, { it.artist }),
+            playsBySource = list.groupingBy { it.source }.eachCount(),
         )
     }
 

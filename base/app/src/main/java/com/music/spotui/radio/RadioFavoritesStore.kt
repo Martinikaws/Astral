@@ -2,6 +2,7 @@ package com.music.spotui.radio
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,8 @@ object RadioFavoritesStore {
 
     /** stationUuid → the station, as it was when favorited (the directory's own copy may change). */
     val favorites: SnapshotStateMap<String, RadioFavorite> = mutableStateMapOf()
+    private val recentStations = mutableStateOf<List<RadioStation>>(emptyList())
+    private val pendingRecents = mutableListOf<RadioStation>()
 
     fun init(context: Context) {
         if (started) return
@@ -38,8 +41,15 @@ object RadioFavoritesStore {
     internal fun load(f: File) {
         synchronized(lock) {
             favorites.clear()
+            recentStations.value = emptyList()
             if (f.exists()) runCatching { read(f.readText()) }
             file = f
+            if (pendingRecents.isNotEmpty()) {
+                update {
+                    recentStations.value = pendingRecents.fold(recentStations.value, ::radioRecentAfterPlay)
+                    pendingRecents.clear()
+                }
+            }
         }
     }
 
@@ -59,6 +69,19 @@ object RadioFavoritesStore {
 
     /** Newest-added first (a SnapshotStateMap keeps no insertion order, so by when each was saved). */
     fun list(): List<RadioStation> = favorites.values.sortedByDescending { it.addedAt }.map { it.station }
+
+    fun recents(): List<RadioStation> = recentStations.value
+
+    fun played(station: RadioStation) {
+        if (!RadioBrowserApi.playable(station.streamUrl)) return
+        synchronized(lock) {
+            if (file == null) {
+                pendingRecents.removeAll { it.stationUuid == station.stationUuid }
+                pendingRecents += station
+            }
+            update { recentStations.value = radioRecentAfterPlay(recentStations.value, station) }
+        }
+    }
 
     private fun update(change: () -> Unit) {
         synchronized(lock) {
@@ -103,7 +126,9 @@ object RadioFavoritesStore {
     internal fun write(): String {
         val arr = JSONArray()
         favorites.values.forEach { arr.put(favoriteJson(it)) }
-        return JSONObject().put("version", VERSION).put("favorites", arr).toString()
+        val recents = JSONArray()
+        recentStations.value.forEach { recents.put(favoriteJson(RadioFavorite(it, 0))) }
+        return JSONObject().put("version", VERSION).put("favorites", arr).put("recents", recents).toString()
     }
 
     /** Adds the favorites of [text]; one that is unreadable or no longer playable is left out. */
@@ -116,5 +141,16 @@ object RadioFavoritesStore {
                 ?.takeIf { RadioBrowserApi.playable(it.station.streamUrl) }
                 ?.let { favorites[it.station.stationUuid] = it }
         }
+        val recents = o.optJSONArray("recents") ?: JSONArray()
+        recentStations.value = (0 until recents.length()).mapNotNull { i ->
+            runCatching { favoriteOf(recents.getJSONObject(i)).station }.getOrNull()
+                ?.takeIf { RadioBrowserApi.playable(it.streamUrl) }
+        }.distinctBy { it.stationUuid }.take(MAX_RECENT_STATIONS)
     }
 }
+
+private const val MAX_RECENT_STATIONS = 10
+
+/** Sonar's recent-station ordering, kept in Astral's existing radio file. */
+internal fun radioRecentAfterPlay(recents: List<RadioStation>, station: RadioStation): List<RadioStation> =
+    (listOf(station) + recents.filterNot { it.stationUuid == station.stationUuid }).take(MAX_RECENT_STATIONS)

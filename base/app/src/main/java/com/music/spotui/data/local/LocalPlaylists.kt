@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.snapshots.Snapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
@@ -82,11 +83,19 @@ object LocalPlaylists {
         return p
     }
 
+    fun createWithTrack(name: String, track: LocalTrack): LocalPlaylist? {
+        val playlist = LocalPlaylist(UUID.randomUUID().toString(), name.trim(), listOf(LocalItem.of(track)), System.currentTimeMillis())
+        return playlist.takeIf { update { playlists[it.id] = it } }
+    }
+
     fun rename(id: String, name: String) = update { playlists[id]?.let { playlists[id] = it.copy(name = name.trim()) } }
     fun delete(id: String) = update { playlists.remove(id) }
 
-    fun add(id: String, track: LocalTrack) =
-        update { playlists[id]?.let { playlists[id] = it.copy(items = it.items + LocalItem.of(track)) } }
+    fun add(id: String, track: LocalTrack): Boolean = synchronized(lock) {
+        ensureLoaded()
+        val playlist = playlists[id] ?: return false
+        update { playlists[id] = playlist.copy(items = playlist.items + LocalItem.of(track)) }
+    }
 
     fun remove(id: String, key: String) =
         update { playlists[id]?.let { playlists[id] = it.copy(items = it.items.filterNot { i -> i.key == key }) } }
@@ -99,15 +108,15 @@ object LocalPlaylists {
         if (left.isEmpty()) additions.remove(playlistId) else additions[playlistId] = left
     }
 
-    private fun update(change: () -> Unit) {
-        synchronized(lock) {
-            ensureLoaded()
-            change()
-            if (::file.isInitialized) {
-                runCatching { com.music.spotui.data.writeTextSafely(file, write()) }
-                    .onFailure { app.myspoti.host.android.Logbook.log("local playlists not saved: ${it.message}") }
+    private fun update(change: () -> Unit): Boolean = synchronized(lock) {
+        ensureLoaded()
+        if (!::file.isInitialized) return false
+        runCatching {
+            Snapshot.withMutableSnapshot {
+                change()
+                com.music.spotui.data.writeTextSafely(file, write())
             }
-        }
+        }.onFailure { app.myspoti.host.android.Logbook.log("local playlists not saved: ${it.message}") }.isSuccess
     }
 
     // ── JSON ──

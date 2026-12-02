@@ -534,16 +534,17 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) {
         spotifyLists = com.music.spotui.data.api.EditablePlaylists.loadWithCovers()
     }
-    fun added(name: String) {
-        Toast.makeText(context, context.getString(R.string.local_added_to, name), Toast.LENGTH_SHORT).show()
-        onDismiss()
+    fun reportAdd(name: String?) {
+        val message = if (name == null) context.getString(R.string.local_playlist_add_failed)
+            else context.getString(R.string.local_added_to, name)
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        if (name != null) onDismiss()
     }
     if (creating) {
         NameDialog(stringResource(R.string.local_playlist_new), context.getString(R.string.my_playlist),
             stringResource(R.string.create_playlist_create_button), onDismiss = { creating = false }) { name ->
-            val p = LocalPlaylists.create(name)
-            LocalPlaylists.add(p.id, track)
-            added(p.name)
+            creating = false
+            reportAdd(LocalPlaylists.createWithTrack(name, track)?.name)
         }
         return
     }
@@ -559,14 +560,14 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
             }
             items(LocalPlaylists.list(), key = { "l:" + it.id }) { p ->
                 PickRow(name = p.name, detail = stringResource(R.string.local_playlist_subtitle), cover = null) {
-                    LocalPlaylists.add(p.id, track); added(p.name)
+                    reportAdd(p.name.takeIf { LocalPlaylists.add(p.id, track) })
                 }
             }
             when (val lists = spotifyLists) {
                 null -> item { Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
                 else -> items(lists, key = { "s:" + it.id }) { p ->
                     PickRow(name = p.name, detail = stringResource(R.string.local_added_section), cover = p.imageUrl) {
-                        LocalPlaylists.addToSpotify(p.id, track); added(p.name)
+                        reportAdd(p.name.takeIf { LocalPlaylists.addToSpotify(p.id, track) })
                     }
                 }
             }

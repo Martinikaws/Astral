@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -420,6 +421,7 @@ private fun PillDivider() {
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PillSegment(
     contentDescription: String,
@@ -427,19 +429,21 @@ private fun PillSegment(
     icon: ImageVector,
     highlighted: Boolean = false,
     width: Dp = PILL_SEGMENT_WIDTH,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
             .width(width)
             .height(BOTTOM_ACTION_SIZE)
             .background(if (highlighted) LocalPlayerTint.current.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) {
-                Haptics.click()
-                onClick()
-            }
+                role = androidx.compose.ui.semantics.Role.Button,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.smart_shuffle_title) else null,
+                onLongClick = onLongClick,
+                onClick = { Haptics.click(); onClick() },
+            )
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
@@ -509,6 +513,7 @@ internal fun PlayerActionRow(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onOpenDevices: () -> Unit,
+    onToggleSmartShuffle: (() -> Unit)? = null,
 ) {
     val modes = com.music.spotui.data.preferences.PlayerModesPref.on
     val capsule = com.music.spotui.data.preferences.PlayerCapsulePref.shown
@@ -565,6 +570,7 @@ internal fun PlayerActionRow(
                                 },
                             ),
                             onClick = onToggleShuffle,
+                            onLongClick = onToggleSmartShuffle,
                             highlighted = shuffleEnabled,
                         )
                         PillDivider()

@@ -73,6 +73,9 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
     var playlists by remember { mutableStateOf(EditablePlaylists.cachedWithCovers()) }
     var query by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var reconnect by remember { mutableStateOf(false) }
+    if (reconnect) PlaylistReconnectDialog { reconnect = false }
     var asking by remember { mutableStateOf<Pair<EditablePlaylist, MergePlan>?>(null) }
     LaunchedEffect(Unit) { playlists = EditablePlaylists.loadWithCovers() }
     val shown = remember(playlists, query) {
@@ -82,10 +85,18 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
     fun say(text: String) = Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
 
     fun write(target: EditablePlaylist, uris: List<String>) {
-        onDismiss()
-        if (uris.isEmpty()) return
-        SpotifySync.addUrisToPlaylist(context, target.id, uris) { ok ->
-            say(if (ok) context.getString(R.string.add_collection_done, uris.size, target.name) else context.getString(R.string.playlist_change_refused))
+        if (saving || uris.isEmpty()) return
+        saving = true
+        SpotifySync.addUrisWithResult(context, target.id, uris) { result ->
+            saving = false
+            when (result) {
+                com.music.spotui.data.api.PlaylistAddResult.ADDED -> {
+                    say(context.getString(R.string.add_collection_done, uris.size, target.name))
+                    onDismiss()
+                }
+                com.music.spotui.data.api.PlaylistAddResult.RECONNECT -> reconnect = true
+                com.music.spotui.data.api.PlaylistAddResult.FAILED -> say(context.playlistAddMessage(result, target.name))
+            }
         }
     }
 
@@ -124,7 +135,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
         }
     }
 
-    com.music.spotui.ui.components.LookSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = tone(0xFF1A1A1A)) {
+    com.music.spotui.ui.components.LookSheet(onDismissRequest = { if (!saving) onDismiss() }, sheetState = sheetState, containerColor = tone(0xFF1A1A1A)) {
         Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
             Text(
                 title, color = AppText, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -138,8 +149,10 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
             val list = playlists
             // Liked Songs first, as in the song's "Saved in" sheet (asked for: a whole playlist liked at once).
             val likedName = stringResource(R.string.collection_liked_songs_title)
-            if (!reading && matchesFind(query, likedName)) LikedPickRow(likedName) { pickLiked() }
+            if (!reading && !saving && matchesFind(query, likedName)) LikedPickRow(likedName) { pickLiked() }
             when {
+                saving -> Text(stringResource(R.string.playlist_add_saving), color = AppMuted, fontSize = 14.sp,
+                    modifier = Modifier.padding(20.dp, 12.dp))
                 list == null || reading -> Text(
                     stringResource(if (reading) R.string.add_collection_reading else R.string.loading_playlists),
                     color = AppMuted, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp),

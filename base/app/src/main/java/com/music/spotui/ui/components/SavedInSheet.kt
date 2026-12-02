@@ -89,6 +89,10 @@ fun SavedInSheet(
     val membership = remember { mutableStateMapOf<String, Boolean>() }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    var savingNew by remember { mutableStateOf(false) }
+    var reconnect by remember { mutableStateOf(false) }
+    if (reconnect) PlaylistReconnectDialog { reconnect = false }
+    val pending = remember { mutableStateMapOf<String, Unit>() }
     // Folders opened so far (uri to name); the last one is shown.
     val folders = remember { androidx.compose.runtime.mutableStateListOf<Pair<String, String>>() }
     val folder = folders.lastOrNull()
@@ -102,11 +106,19 @@ fun SavedInSheet(
     androidx.activity.compose.BackHandler(enabled = folders.isNotEmpty()) { folders.removeAt(folders.lastIndex) }
 
     fun createNow() {
+        if (savingNew || song.spotifyTrackId.isBlank()) return
         val name = newName.trim().ifBlank { context.getString(R.string.my_playlist) }
         creating = false
         newName = ""
-        SpotifySync.createPlaylistWithTrack(context, name, song.spotifyTrackId, folderUri = folder?.first)
-        onDismiss()
+        savingNew = true
+        SpotifySync.createPlaylistWithResult(context, name, song.spotifyTrackId, folder?.first) { result ->
+            savingNew = false
+            if (result == com.music.spotui.data.api.PlaylistAddResult.RECONNECT) reconnect = true
+            else {
+                android.widget.Toast.makeText(context, context.playlistAddMessage(result, name), android.widget.Toast.LENGTH_SHORT).show()
+                if (result == com.music.spotui.data.api.PlaylistAddResult.ADDED) onDismiss()
+            }
+        }
     }
 
     com.music.spotui.ui.components.LookSheet(
@@ -138,7 +150,7 @@ fun SavedInSheet(
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { creating = true },
+                    ) { if (!savingNew) creating = true },
                 )
             }
 
@@ -251,12 +263,14 @@ fun SavedInSheet(
                                 )
                             },
                         ) {
-                            if (song.spotifyTrackId.isBlank()) return@SavedInRow
+                            if (song.spotifyTrackId.isBlank() || pl.id in pending) return@SavedInRow
+                            pending[pl.id] = Unit
                             membership[pl.id] = !saved
                             // Refused by Spotify: back to the real state, and say so.
                             // Done or refused: say it, so nobody has to open the playlist to check.
                             val done: (Boolean) -> Unit = { ok ->
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    pending.remove(pl.id)
                                     if (!ok) membership[pl.id] = saved
                                     val text = when {
                                         !ok -> context.getString(R.string.playlist_change_refused)
@@ -267,7 +281,13 @@ fun SavedInSheet(
                                 }
                             }
                             if (saved) SpotifySync.removeTrackFromPlaylist(context, pl.id, song.spotifyTrackId, done)
-                            else SpotifySync.addTrackToPlaylist(context, pl.id, song.spotifyTrackId, done)
+                            else SpotifySync.addTrackWithResult(context, pl.id, song.spotifyTrackId) { result ->
+                                if (result == com.music.spotui.data.api.PlaylistAddResult.RECONNECT) {
+                                    pending.remove(pl.id)
+                                    membership[pl.id] = saved
+                                    reconnect = true
+                                } else done(result == com.music.spotui.data.api.PlaylistAddResult.ADDED)
+                            }
                         }
                     }
                 }

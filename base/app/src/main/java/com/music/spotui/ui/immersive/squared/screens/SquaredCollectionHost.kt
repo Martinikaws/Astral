@@ -160,15 +160,12 @@ fun SquaredCollectionHost(navController: NavController, type: String, id: String
         onEnqueue = { track -> songOf(track)?.let { SongPlayer.queueSongs(listOf(it), next = false) {} } },
         onShuffle = { list ->
             val songs = list.mapNotNull(songOf)
-            if (page != null && songs.size == page.tracks.size && songs.isNotEmpty()) {
-                // As Astral's own page: smart shuffle mixes the list itself; otherwise start
-                // shuffled from a random song, another one on every tap.
-                if (SmartShuffle.on.value == page.uri) vm.playSmart(page, null)
-                else {
-                    playerVm.updateShuffleState(true)
-                    val others = songs.filter { it.toCatalogTrack().uri != nowPlaying.uri }
-                    vm.play(page, others.ifEmpty { songs }.random())
-                }
+            if (page != null && nowPlaying.contextUri == page.uri && nowPlaying.uri.isNotBlank()) {
+                SmartShuffle.tap(page.uri, playerVm.shuffleState.value, playerVm::updateShuffleState)
+            } else if (page != null && songs.size == page.tracks.size && songs.isNotEmpty()) {
+                if (SmartShuffle.on.value == page.uri) SmartShuffle.on.value = null
+                playerVm.updateShuffleState(true)
+                vm.play(page, songs.random())
             } else SongPlayer.shufflePlay(songs)
         },
         onPlayInOrder = { list, inOrder ->

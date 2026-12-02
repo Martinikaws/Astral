@@ -427,6 +427,7 @@ fun SquaredShell(
                                     onPrevious = model.actions.previous,
                                     onSeek = model.actions.seekTo,
                                     onToggleShuffle = model.actions.toggleShuffle,
+                                    onToggleSmartShuffle = model.actions.toggleSmartShuffle,
                                     onCycleRepeat = model.actions.cycleRepeat,
                                     queue = model.queue,
                                     lyrics = model.lyrics,

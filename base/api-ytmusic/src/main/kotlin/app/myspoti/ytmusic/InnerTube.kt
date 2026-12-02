@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,8 +25,8 @@ import java.io.IOException
 /**
  * The web app's own API (`music.youtube.com/youtubei/v1/…`) on the user's session: the cookies of
  * their sign-in ([cookies], read from the host's browser when asked) and the auth header made from
- * them. Only reads (browse, search, the watch-next list): nothing that gets a stream, nothing that
- * changes the account. [clientVersion] is the web app's own, read from the page when it is up.
+ * them. Supports catalog browsing and adding a video to a playlist. [clientVersion] is the web
+ * app's own, read from the page when it is up.
  */
 class InnerTube(
     private val http: OkHttpClient,
@@ -53,6 +54,20 @@ class InnerTube(
     suspend fun browseMore(token: String): JsonObject = post("browse", body { put("continuation", token) }, mapOf("ctoken" to token, "continuation" to token, "type" to "next"))
 
     suspend fun search(query: String): JsonObject = post("search", body { put("query", query) })
+
+    suspend fun addToPlaylist(playlistId: String, videoId: String) {
+        require(playlistId.isNotBlank() && videoId.isNotBlank())
+        val answer = post("browse/edit_playlist", body {
+            put("playlistId", playlistId.removePrefix("VL"))
+            putJsonArray("actions") {
+                add(buildJsonObject {
+                    put("action", "ACTION_ADD_VIDEO")
+                    put("addedVideoId", videoId)
+                })
+            }
+        })
+        if (!playlistEditAdded(answer, videoId)) throw IOException("YouTube Music did not add the requested video")
+    }
 
     /** The watch-next list of a song: its own row first (title, artists, album, length). */
     suspend fun next(videoId: String): JsonObject = post("next", body { put("videoId", videoId); put("isAudioOnly", true) })

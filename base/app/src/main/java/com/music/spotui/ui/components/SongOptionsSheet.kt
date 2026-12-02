@@ -195,7 +195,10 @@ fun SongOptionsSheet(
                 toast(context.getString(if (liked) R.string.snackbar_removed_from_liked_songs else R.string.snackbar_added_to_liked_songs))
                 onDismiss()
             }
-            MenuRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId) { showSavedIn = true }
+            val youtubeMusic = song.ytmPlaylistTrackUri != null
+            MenuRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId || youtubeMusic) {
+                if (youtubeMusic) showAddTo = true else showSavedIn = true
+            }
             // Copy into another playlist: one tap, one target, said out loud by the toast.
             MenuRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.context_menu_add_to_another_playlist), enabled = hasId) { showAddTo = true }
             // Only where a playlist is on screen (A11): the row disappears at once, the

@@ -83,7 +83,7 @@ internal object LocalLyricsFolder {
         for (file in files.sortedByDescending { it.name.endsWith(".ttml", true) }) {
             val text = read(file.uri) ?: continue
             val lyrics = if (file.name.endsWith(".ttml", true)) LyricsApi.parseTtml(text)
-                else LyricsApi.lrcLines(text).takeIf { it.isNotEmpty() }?.let { Lyrics(it, synced = true) }
+                else EnhancedLrc.lines(text).takeIf { it.isNotEmpty() }?.let { Lyrics(it, synced = true) }
             if (lyrics != null && !lyrics.isEmpty && tree == source.tree) return lyrics.copy(provider = PROVIDER)
         }
         return null
