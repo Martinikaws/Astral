@@ -2,6 +2,13 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## v1.0.12 — Jam and tablet layout (2026-12-02)
+
+### Fixed
+
+- A generic disabled Spotify Web Player state no longer blocks verified Premium accounts from requesting a Jam. Spotify's explicit restrictions still apply.
+- On tablets, Squared keeps the mini-player centered above compact Home, Search and Library tabs. The page leaves room to scroll past the dock in both orientations.
+
 ## v1.0.11 — Playback recovery, ad blocking and shuffle fixes (2026-12-02)
 
 ### New
