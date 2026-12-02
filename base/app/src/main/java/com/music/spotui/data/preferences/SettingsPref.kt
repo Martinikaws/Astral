@@ -135,6 +135,18 @@ object ConnectMirrorPref {
     }
 }
 
+/** Controls the Spotify ad blocker and the YouTube Music player-response filter. */
+object AdBlockPref {
+    private const val KEY = "block_playback_ads"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
 /**
  * The automatic update check at launch (on by default: the app behaved that way before this
  * option existed). Off means no check when the app starts — a check asked for in Settings still

@@ -202,6 +202,12 @@ fun SettingsScreen(navController: NavController) {
                 checked = nativeAudio,
                 onChecked = { nativeAudio = it; com.music.spotui.di.NativeAudio.set(ctx, it) },
             )
+            OptionRow(
+                label = stringResource(R.string.settings_block_ads_title),
+                detail = stringResource(R.string.settings_block_ads_detail),
+                checked = com.music.spotui.data.preferences.AdBlockPref.on,
+                onChecked = { com.music.spotui.data.preferences.AdBlockPref.set(ctx, it) },
+            )
             var keepPlaying by remember { mutableStateOf(app.myspoti.host.android.PlaybackService.keepsPlayingOnClose(ctx)) }
             OptionRow(
                 label = stringResource(R.string.settings_keep_playing_title),

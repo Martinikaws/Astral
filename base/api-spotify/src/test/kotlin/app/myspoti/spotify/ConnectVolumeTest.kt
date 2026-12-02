@@ -80,9 +80,18 @@ class ConnectVolumeTest {
         assertEquals(emptyList<String>(), host.sets.toList())
     }
 
-    @Test fun `this page silent while it is the active device gets its volume back`() = time.test {
+    @Test fun `a stale active flag with no known volume cannot raise a muted speaker`() = time.test {
         host.active = true
         playing()
+        delay(14_000)
+        assertEquals(emptyList<String>(), host.sets.toList())
+    }
+
+    @Test fun `this page silent while it is the active device gets its volume back`() = time.test {
+        playing()
+        player.setVolume(0.25)
+        host.sets.clear()
+        host.active = true
         waitFor("volume set", ms = 14_000) { host.sets.isNotEmpty() }
     }
 }

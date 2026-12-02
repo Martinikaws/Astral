@@ -2,6 +2,13 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## Unreleased
+
+- **Spotify playback.** Next recovers from stalled skips and ad breaks. Rapid Next taps can jump directly to their destination when the queue is known.
+- **Playback controls.** Pause reaches the player that owns playback. Starting a silent Spotify mirror no longer pauses local audio through the media session.
+- **Playback reliability.** The native engine can resume after a Dealer reconnect, and slow CDN requests fall back to another transport or host.
+- **Block playback ads.** On by default in Playback settings. Filters local Spotify web playback and YouTube Music's web session, and mutes ads on Spotify Connect devices selected in Astral.
+
 ## v1.0.10 — Faster playback and automatic Soloist (2026-11-25)
 
 ### New

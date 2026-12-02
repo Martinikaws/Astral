@@ -5,6 +5,7 @@ import app.myspoti.host.android.MyspotiRuntime
 import app.myspoti.spotify.AccountPlan
 import app.myspoti.spotify.bridge.AdBlock
 import androidx.compose.runtime.snapshotFlow
+import com.music.spotui.data.preferences.AdBlockPref
 import com.music.spotui.di.Graph
 import com.music.spotui.di.SongPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +20,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The app's side of the ad blocker for Spotify Connect devices ([AdBlock]: the blocker acts only
- * while the music is sent from the app to another device of the account, see [AdBlock.activeFor];
- * this keeps [AdBlock.active] to the device that plays and mutes that device's ads).
+ * Applies the app's ad preference and Spotify playback scope, and restores the volume of
+ * selected Connect devices after an ad or when muting is turned off.
  *
  * Ads on a device the music was sent to (#153). Moved there with Spotify Connect (a Cast
  * speaker woken by [com.music.spotui.cast.CastSpotify], a Denon/HEOS receiver, any Connect
@@ -58,7 +58,7 @@ object RemoteAdMute {
             ad: Boolean, elsewhere: Boolean, activeId: String?, chosenId: String?, level: Double?,
             jamMember: Boolean, setAside: Set<String>,
         ): Boolean =
-            ad && AdBlock.activeFor(elsewhere, activeId, chosenId, jamMember, premium = false) &&
+            ad && elsewhere && AdBlock.activeFor(elsewhere, activeId, chosenId, jamMember, premium = false) &&
                 level != null && level > 0.0 && activeId !in setAside
 
         /**
@@ -108,16 +108,25 @@ object RemoteAdMute {
             val player = MyspotiRuntime.spotify.player
             // The blocker follows the device that plays (the page's Connect status, the device the
             // app knows as playing, the one picked here, a Jam joined), whatever the ads do.
+            val devices = snapshotFlow { SongPlayer.activeDevice.value?.id to SongPlayer.chosenRemoteId }
+            val enabled = combine(snapshotFlow { AdBlockPref.on }, AccountPlan.premium) { on, premium ->
+                on && premium != true
+            }
             launch {
-                combine(player.playsElsewhere, snapshotFlow { SongPlayer.activeDevice.value?.id }, MyspotiRuntime.api.jam.session) { elsewhere, activeId, jam ->
-                    AdBlock.activeFor(elsewhere, activeId, SongPlayer.chosenRemoteId, jamMember = jam?.isHost == false)
+                combine(player.playsElsewhere, devices, MyspotiRuntime.api.jam.session, player.mirroringPage, enabled) {
+                    elsewhere, (activeId, chosenId), jam, mirroring, on ->
+                    on && AdBlock.activeFor(elsewhere || activeId != null, activeId, chosenId, jamMember = jam?.isHost == false, mirroring = mirroring)
                 }.distinctUntilChanged().collect { on ->
                     AdBlock.setActive(on)
-                    log(if (on) "on (the music plays on a Spotify Connect device sent from the app)" else "off")
+                    log(if (on) "on" else "off")
                 }
             }
-            combine(player.adPlaying, player.playsElsewhere) { ad, elsewhere -> ad to elsewhere }
-                .collectLatest { (ad, elsewhere) -> runCatching { onChange(ad, elsewhere) } }
+            val canMute = combine(devices, MyspotiRuntime.api.jam.session, enabled) { (activeId, chosenId), jam, on ->
+                on && activeId != null && activeId == chosenId && jam?.isHost != false
+            }
+            combine(player.adPlaying, player.playsElsewhere, canMute, devices) { ad, elsewhere, allowed, (activeId, _) ->
+                RemoteState(ad, elsewhere, allowed, activeId)
+            }.collectLatest { state -> runCatching { onChange(state) } }
         }
     }
 
@@ -134,14 +143,14 @@ object RemoteAdMute {
         return true
     }
 
-    private suspend fun onChange(ad: Boolean, elsewhere: Boolean) {
-        // Premium: Spotify sends no ads to this account, so nothing is muted here (AccountPlan).
-        if (AccountPlan.isPremium) return
+    private data class RemoteState(val ad: Boolean, val elsewhere: Boolean, val allowed: Boolean, val activeId: String?)
+
+    private suspend fun onChange(state: RemoteState) {
+        val (ad, elsewhere, allowed, deviceId) = state
         val api = MyspotiRuntime.api
         muted?.let { m ->
-            if (ad) { holdUntilTooLong(m); return }
-            restore(m, "break over")
-            return
+            if (ad && elsewhere && allowed && m.deviceId == deviceId) { holdUntilTooLong(m); return }
+            restore(m, if (ad) "ad muting ended" else "break over")
         }
         owed?.let { o ->
             if (!elsewhere || ad) return@let
@@ -152,7 +161,7 @@ object RemoteAdMute {
                     .onSuccess { if (owed === o) owed = null; forget(); log("level put back on a device muted for an earlier ad") }
             } else if (System.currentTimeMillis() - o.at >= OWED_MAX_AGE_MS) { owed = null; forget() }
         }
-        if (!ad || !elsewhere) return
+        if (!ad || !elsewhere || !allowed) return
         runCatching { api.devices.refresh() }
         val active = api.devices.devices.value.firstOrNull { it.active && !it.local } ?: return
         val level = Rules.levelOf(active.volume, SongPlayer.knownRemoteVolume(active.id))

@@ -147,6 +147,7 @@ interface PlaybackControls {
     fun skipBy(deltaMs: Long) {}
     /** A row of the car's queue was tapped: [id] is its [QueueEntry.id] (see [PlaybackService.updateQueue]). */
     fun skipToQueueItem(id: Long) {}
+    fun ignoreSystemPause(): Boolean = false
 }
 
 /** Android Auto / media browser content. */
@@ -320,7 +321,15 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onPlay() = command("play") { play() }
         override fun onPrepare() { Logbook.log("media session: prepare") }
-        override fun onPause() = command("pause", wake = false) { pause() }
+        override fun onPause() {
+            val caller = session.currentControllerInfo.packageName
+            val explicitController = caller == packageName || caller in ALLOWED_BROWSERS || caller in STORE_BROWSERS
+            if (!explicitController && controls?.ignoreSystemPause() == true) {
+                Logbook.log("media session: pause ignored, mirrored page took the focus")
+                return
+            }
+            command("pause", wake = false) { pause() }
+        }
         override fun onSkipToNext() = headset(HeadsetButtons.Command.NEXT)
         override fun onSkipToPrevious() = headset(HeadsetButtons.Command.PREVIOUS)
         override fun onFastForward() = headset(HeadsetButtons.Command.FAST_FORWARD)
