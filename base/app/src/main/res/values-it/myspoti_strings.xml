@@ -752,7 +752,7 @@
     <string name="playback_speed_note">Velocità %1$s× · tocca per 1×</string>
     <string name="jam_start_premium">Avviare una Jam richiede Spotify Premium. Puoi unirti a una con il link o il codice QR.</string>
     <string name="jam_plays_here">La Jam suona su questo telefono.</string>
-    <string name="jam_plays_on_host">La musica suona sul dispositivo dell\'host: questo telefono la controlla. Spotify consente solo agli account Premium di ascoltare una Jam sul proprio telefono.</string>
+    <string name="jam_plays_on_host">La musica suona sul dispositivo dell\'host: questo telefono la controlla.</string>
     <string name="settings_section_controls">Controlli e background</string>
     <string name="settings_section_connect">Spotify Connect e Jam</string>
     <string name="settings_section_library">Libreria</string>

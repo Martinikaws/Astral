@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jam_subtitle">Ακούστε μαζί σε πραγματικό χρόνο</string>
-    <string name="jam_restricted_notice">Απαιτείται Premium για έναρξη, μπορείτε όμως να συμμετάσχετε</string>
+    <string name="jam_restricted_notice">Το Spotify δεν επιτρέπει προς το παρόν σε αυτόν τον λογαριασμό να ξεκινήσει ένα Jam. Μπορείς ακόμα να συμμετάσχεις.</string>
     <string name="jam_details_title">Λεπτομέρειες Jam</string>
     <string name="jam_manage">Διαχείριση Jam</string>
     <string name="jam_invite_friends_title">Πρόσκληση φίλων</string>

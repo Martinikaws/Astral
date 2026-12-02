@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jam_subtitle">Escuchad juntos en tiempo real</string>
-    <string name="jam_restricted_notice">Se necesita Premium para iniciar, pero aún puedes unirte</string>
+    <string name="jam_restricted_notice">Spotify no permite que esta cuenta inicie una Jam ahora mismo. Aún puedes unirte a una.</string>
     <string name="jam_details_title">Detalles de la Jam</string>
     <string name="jam_manage">Gestionar Jam</string>
     <string name="jam_invite_friends_title">Invitar a amigos</string>

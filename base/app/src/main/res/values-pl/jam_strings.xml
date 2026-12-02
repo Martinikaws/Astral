@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jam_subtitle">Słuchajcie razem w czasie rzeczywistym</string>
-    <string name="jam_restricted_notice">Do rozpoczęcia wymagane jest Premium, ale nadal możesz dołączyć</string>
+    <string name="jam_restricted_notice">Spotify nie pozwala teraz temu kontu rozpocząć Jamu. Nadal możesz dołączyć.</string>
     <string name="jam_details_title">Szczegóły Jamu</string>
     <string name="jam_manage">Zarządzaj Jamem</string>
     <string name="jam_invite_friends_title">Zaproś znajomych</string>

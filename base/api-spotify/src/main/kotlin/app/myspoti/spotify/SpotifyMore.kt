@@ -545,18 +545,24 @@ class SpotifyDevices(private val bridge: Bridge, private val http: SpotifyHttp? 
     }
 }
 
-/** Jam goes through the page's SocialConnectAPI. Free accounts get RESTRICTED from Spotify. */
+/** A generic disabled Web Player state is not a plan denial for a verified Premium account. */
+internal fun jamAvailability(status: String?, premium: Boolean?): JamAvailability = when (status) {
+    "ENABLED", "AVAILABLE" -> JamAvailability.AVAILABLE
+    "RESTRICTED" -> JamAvailability.RESTRICTED
+    "DISABLED" -> if (premium == true) JamAvailability.UNKNOWN else JamAvailability.RESTRICTED
+    else -> JamAvailability.UNKNOWN
+}
+
+/** Jam goes through the page's SocialConnectAPI. Spotify still decides whether creation succeeds. */
 class SpotifyJam(private val bridge: Bridge, private val http: SpotifyHttp) : Jam {
     private companion object { const val SOCIAL = "https://spclient.wg.spotify.com/social-connect" }
     private val _session = MutableStateFlow<JamSession?>(null)
     override val session: StateFlow<JamSession?> = _session
 
-    override suspend fun availability(): JamAvailability =
-        when ((bridge.service("SocialConnectAPI", "getEnabled") as? JsonPrimitive)?.content) {
-            "ENABLED", "AVAILABLE" -> JamAvailability.AVAILABLE
-            "RESTRICTED", "DISABLED" -> JamAvailability.RESTRICTED
-            else -> JamAvailability.UNKNOWN
-        }
+    override suspend fun availability(): JamAvailability = jamAvailability(
+        (bridge.service("SocialConnectAPI", "getEnabled") as? JsonPrimitive)?.content,
+        AccountPlan.premium.value,
+    )
 
     private fun parse(s: JsonElement?): JamSession? {
         val id = s.str("session_id") ?: s.str("sessionId") ?: return null

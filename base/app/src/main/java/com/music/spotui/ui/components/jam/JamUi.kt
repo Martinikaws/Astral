@@ -78,6 +78,7 @@ import app.myspoti.api.JamAvailability
 import app.myspoti.api.JamMember
 import app.myspoti.api.JamSession
 import app.myspoti.engine.R
+import app.myspoti.spotify.AccountPlan
 import app.myspoti.host.android.Logbook
 import app.myspoti.host.android.MyspotiRuntime
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -213,11 +214,24 @@ fun JamSection(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val session by jam.session.collectAsState()
-    val availability by produceState<JamAvailability?>(null) {
-        value = runCatching {
+    val premium by AccountPlan.premium.collectAsState()
+    val availability by produceState<JamAvailability?>(null, premium) {
+        try {
+            value = jam.availability()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            value = JamAvailability.UNKNOWN
+        }
+    }
+    LaunchedEffect(jam) {
+        try {
             jam.refresh()
-            jam.availability()
-        }.getOrDefault(JamAvailability.UNKNOWN)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the card usable when refreshing the current session fails.
+        }
     }
 
     var showDetailsSheet by remember { mutableStateOf(false) }

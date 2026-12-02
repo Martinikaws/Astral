@@ -752,7 +752,7 @@
     <string name="playback_speed_note">Tempo %1$s× · tippen für 1×</string>
     <string name="jam_start_premium">Einen Jam starten braucht Spotify Premium. Beitreten geht mit dem Link oder QR-Code.</string>
     <string name="jam_plays_here">Der Jam läuft auf diesem Handy.</string>
-    <string name="jam_plays_on_host">Die Musik läuft auf dem Gerät des Hosts: Dieses Handy steuert sie. Spotify erlaubt nur Premium-Konten, einen Jam auf dem eigenen Handy zu hören.</string>
+    <string name="jam_plays_on_host">Die Musik läuft auf dem Gerät des Hosts: Dieses Handy steuert sie.</string>
     <string name="settings_section_controls">Steuerung und Hintergrund</string>
     <string name="settings_section_connect">Spotify Connect und Jam</string>
     <string name="settings_section_library">Bibliothek</string>
