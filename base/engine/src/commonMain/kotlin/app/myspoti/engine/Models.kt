@@ -88,6 +88,7 @@ class SmState(
     @SerialName("initial_playback_position") val initialPlaybackPosition: Long? = null,
     val transitions: Transitions = Transitions(),
     @SerialName("track_provider") val trackProvider: String? = null,
+    @SerialName("track_uid") val trackUid: String? = null,
 )
 
 @Serializable

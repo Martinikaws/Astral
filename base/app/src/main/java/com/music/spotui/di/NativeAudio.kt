@@ -20,15 +20,21 @@ import app.myspoti.engine.android.WidevineInfo
 import app.myspoti.host.android.Logbook
 import app.myspoti.host.android.MyspotiRuntime
 import app.myspoti.host.android.NativeTokens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -80,12 +86,14 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
      * the account's songs starts it again.
      */
     fun leaveForMirror() {
+        cancelSkipRecovery()
         if (engine == null) return
         log("the listen mirror plays on the page: the engine stops until the account's songs play again")
         scope.launch { runCatching { stop() } }
     }
 
     fun set(context: Context, value: Boolean) {
+        cancelSkipRecovery()
         enabled = value
         asideUntil = 0L
         context.getSharedPreferences(PREFS, 0).edit().putBoolean("on", value).apply()
@@ -154,7 +162,14 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     override val current: kotlinx.coroutines.flow.StateFlow<NativeEngine?> = _current
 
     override suspend fun play(contextUri: String, trackUri: String?, index: Int?, positionMs: Long?, order: List<String>?, shuffle: Boolean?) {
-        val e = runCatching { ready() }.getOrElse { setAside("it did not start (${it.message})"); throw it }
+        cancelSkipRecovery()
+        val e = runCatching { ready() }.getOrElse {
+            if (it is CancellationException) throw it
+            setAside("it did not start (${it.message})")
+            throw it
+        }
+        pauseRequested = false
+        lastPlay = PlayRequest(contextUri, trackUri, positionMs)
         foreground()
         commandAtMs = System.currentTimeMillis()
         if (tapAtMs > 0) log("tap -> engine command: ${commandAtMs - tapAtMs} ms")
@@ -168,8 +183,18 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         // The seek once the song is loaded and reported here: sent before, it put the song played before back.
         if (positionMs != null && positionMs > 0 && e.awaitLoaded(trackUri ?: contextUri.takeIf { it.startsWith("spotify:track:") }, since, LOAD_WAIT_MS)) e.seekTo(positionMs)
     }
-    override suspend fun pause() { engine?.pause() }
-    override suspend fun resume() { val e = ready(); foreground(); e.resume() }
+    override suspend fun pause() {
+        cancelSkipRecovery(paused = true)
+        engine?.pause()
+    }
+
+    override suspend fun resume() {
+        cancelSkipRecovery(paused = false)
+        val e = ready()
+        foreground()
+        if (e.now.value == null) e.transfer("restore")
+        e.resume()
+    }
 
     /** The playback service in the foreground before the engine's player asks for the audio (Android refuses it otherwise). */
     private suspend fun foreground() {
@@ -181,14 +206,249 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     }
     private const val FOREGROUND_MS = 2_000L
     private const val LOAD_WAIT_MS = 6_000L
-    override suspend fun seek(positionMs: Long) { engine?.seekTo(positionMs) }
-    override suspend fun next() { commandAtMs = System.currentTimeMillis(); ready().skipNext() }
-    override suspend fun previous() { ready().previous() }
+    override suspend fun seek(positionMs: Long) {
+        cancelSkipRecovery()
+        engine?.seekTo(positionMs)
+    }
+
+    override suspend fun next() { skipNextQueued() }
+
+    override suspend fun previous() {
+        cancelSkipRecovery()
+        withTimeout(STEP_TIMEOUT_MS) { engine?.previous() }
+    }
+
+    private data class PlayRequest(val context: String, val track: String?, val position: Long? = null) {
+        val uri: String get() = track ?: context
+    }
+
+    @Volatile private var lastPlay: PlayRequest? = null
+    @Volatile private var pauseRequested = false
+    private val recoveryGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val pendingNext = java.util.concurrent.atomic.AtomicInteger()
+    private val drainingNext = java.util.concurrent.atomic.AtomicBoolean()
+    private val lastNextTap = java.util.concurrent.atomic.AtomicLong()
+    private val skipLock = Any()
+    private var skipWatch: kotlinx.coroutines.Job? = null
+    @Volatile private var lastTakeBackAt = 0L
+
+    fun userAction() { recoveryGeneration.incrementAndGet() }
+
+    fun cancelSkipRecovery(paused: Boolean? = null) {
+        userAction()
+        if (paused != null) pauseRequested = paused
+        synchronized(skipLock) {
+            pendingNext.set(0)
+            skipWatch?.cancel()
+            skipWatch = null
+        }
+    }
+
+    private fun canRecover(e: NativeEngine, request: Long): Boolean =
+        engine === e && on && !mirrors && !pauseRequested && request == recoveryGeneration.get() &&
+            SongPlayer.chosenRemoteId == null && SongPlayer.canRecoverNativePlayback
+
+    /** Send the first Next immediately. Combine taps waiting behind it into one verified jump. */
+    fun skipNextQueued() {
+        pauseRequested = false
+        lastNextTap.set(android.os.SystemClock.elapsedRealtime())
+        pendingNext.incrementAndGet()
+        drainNext()
+    }
+
+    private fun drainNext() {
+        if (!drainingNext.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                var first = true
+                while (pendingNext.get() > 0) {
+                    if (!first) collectSteps()
+                    val request = recoveryGeneration.get()
+                    val steps = pendingNext.getAndSet(0)
+                    if (steps == 0) break
+                    val e = engine ?: break
+                    if (!canRecover(e, request)) break
+                    val from = e.now.value ?: break
+                    val page = MyspotiRuntime.spotify.player
+                    val target = nextRequest(from, steps, page.queue.value)
+                    commandAtMs = System.currentTimeMillis()
+                    var jumped = false
+                    val answered = steps == 1 || skipStep("Next jump") {
+                        foreground()
+                        if (canRecover(e, request)) jumped = jump(e, steps, request)
+                    }
+                    if (answered && !jumped) {
+                        if (steps > 1) log("next burst: no verified destination for $steps taps")
+                        repeat(steps) {
+                            if (!canRecover(e, request)) return@repeat
+                            skipStep("Next") {
+                                foreground()
+                                e.skipNext { canRecover(e, request) }
+                            }
+                        }
+                    }
+                    watchSkip(e, from.uri, request, target ?: nextRequest(from, 1, page.queue.value))
+                    first = false
+                }
+            } finally {
+                drainingNext.set(false)
+                if (pendingNext.get() > 0) drainNext()
+            }
+        }
+    }
+
+    private suspend fun collectSteps() {
+        val deadline = android.os.SystemClock.elapsedRealtime() + NEXT_BATCH_MAX_MS
+        while (pendingNext.get() > 0) {
+            val wait = minOf(lastNextTap.get() + NEXT_QUIET_MS, deadline) - android.os.SystemClock.elapsedRealtime()
+            if (wait <= 0) break
+            delay(wait)
+        }
+    }
+
+    private fun forwardQueue(queue: app.myspoti.api.Queue?): NativeEngine.ForwardQueue? {
+        val current = queue?.current ?: return null
+        fun entry(item: app.myspoti.api.NowPlaying) = NativeEngine.QueueEntry(item.uri, item.uid)
+        return NativeEngine.ForwardQueue(entry(current), (queue.queued + queue.nextUp).map(::entry))
+    }
+
+    private suspend fun jump(e: NativeEngine, steps: Int, request: Long): Boolean {
+        val page = MyspotiRuntime.spotify.player
+        if (e.jumpForward(steps) { forwardQueue(page.queue.value).takeIf { canRecover(e, request) } }) return true
+        val fresh = try { withTimeoutOrNull(800L) { page.readQueue() } }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        return fresh != null && e.jumpForward(steps) { forwardQueue(fresh).takeIf { canRecover(e, request) } }
+    }
+
+    private fun nextRequest(from: NativeEngine.Now, steps: Int, queue: app.myspoti.api.Queue?): PlayRequest? {
+        val entries = listOfNotNull(queue?.current) + queue?.let { it.queued + it.nextUp }.orEmpty()
+        val at = entries.indices.singleOrNull { entries[it].uri == from.uri }
+        val fromQueue = at?.let { entries.getOrNull(it + steps) }
+        val fromPage = MyspotiRuntime.spotify.player.pageState.value
+            ?.takeIf { steps == 1 && it.item?.uri == from.uri }?.next
+        val next = (fromQueue ?: fromPage)?.takeIf { it.uri.isPlayableUri() } ?: return null
+        val context = from.contextUri?.takeUnless { next.provider == "queue" } ?: next.uri
+        return PlayRequest(context, next.uri.takeUnless { it == context })
+    }
+
+    private fun String.isPlayableUri() = startsWith("spotify:track:") ||
+        startsWith("spotify:episode:") || startsWith("spotify:chapter:")
+
+    private suspend fun skipStep(name: String, timeoutMs: Long = STEP_TIMEOUT_MS, block: suspend () -> Unit): Boolean {
+        try {
+            withTimeout(timeoutMs) { block() }
+            return true
+        } catch (e: TimeoutCancellationException) {
+            log("$name timed out after $timeoutMs ms")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("$name failed: ${e.message}")
+        }
+        return false
+    }
+
+    private fun watchSkip(e: NativeEngine, from: String, request: Long, target: PlayRequest?) {
+        if (target == null) return
+        synchronized(skipLock) {
+            if (!canRecover(e, request)) return
+            skipWatch?.cancel()
+            skipWatch = scope.launch {
+                fun stuck() = canRecover(e, request) && e.now.value?.uri.let { it == null || it == from }
+                delay(SKIP_WATCH_MS)
+                if (!stuck()) return@launch
+                log("skip stuck on $from, asking again")
+                skipStep("Repeated Next") { e.skipNext(::stuck) }
+                delay(SKIP_STEP_MS)
+                if (!stuck()) return@launch
+                log("skip still stuck on $from, playing ${target.uri}")
+                skipStep("Play next track by name") { e.play(target.context, target.track, stillWanted = ::stuck) }
+                delay(SKIP_STEP_MS)
+                if (stuck()) handOver(e, request, target, "a skip did not move the engine")
+            }
+        }
+    }
+
+    private fun recoverFromAd(e: NativeEngine, ad: EngineEvent.AdStalled) {
+        val request = recoveryGeneration.get()
+        val page = MyspotiRuntime.spotify.player
+        val target = if (com.music.spotui.data.preferences.AdBlockPref.on) {
+            val next = ad.nextUri ?: e.now.value?.let { nextRequest(it, 1, page.queue.value)?.uri }
+            if (next != null) PlayRequest(ad.contextUri ?: next, next.takeUnless { it == ad.contextUri })
+            else lastPlay?.takeIf { ad.fromUri == null }
+        } else null
+        scope.launch { handOver(e, request, target, "ad stalled") }
+    }
+
+    private suspend fun handOver(e: NativeEngine, request: Long, play: PlayRequest?, why: String) {
+        if (!canRecover(e, request)) return
+        // Leave native playback before issuing the page command. Its UI state still shows the
+        // previous song until the page confirms the next one.
+        player?.stop()
+        setAside(why)
+        withContext(Dispatchers.Main.immediate) {
+            fun stillWanted() = request == recoveryGeneration.get() && !pauseRequested &&
+                SongPlayer.canRecoverNativePlayback && SongPlayer.chosenRemoteId == null
+            if (stillWanted()) {
+                skipStep("Web Player handover", timeoutMs = 30_000L) {
+                    MyspotiRuntime.spotify.player.playAfterNative(play?.context, play?.track, play?.position, ::stillWanted)
+                }
+            }
+        }
+    }
+
+    private fun takeBack(e: NativeEngine, taken: EngineEvent.PlaybackTaken) {
+        val request = recoveryGeneration.get()
+        if (taken.paused || !canRecover(e, request)) return
+        val at = System.currentTimeMillis()
+        if (at - lastTakeBackAt < 5_000L) return
+        lastTakeBackAt = at
+        scope.launch {
+            delay(500L)
+            if (!canRecover(e, request) || e.now.value != null) return@launch
+            skipStep("Take back playback") {
+                replayOnNative(e, PlayRequest(taken.contextUri ?: taken.uri, taken.uri.takeUnless { it == taken.contextUri }, taken.positionMs)) { canRecover(e, request) }
+            }
+        }
+    }
+
+    private suspend fun replayOnNative(e: NativeEngine, play: PlayRequest, stillWanted: () -> Boolean) {
+        if (!stillWanted()) return
+        val since = e.clockMs()
+        e.play(play.context, play.track, stillWanted = stillWanted)
+        val position = play.position ?: return
+        if (position > 0 && e.awaitLoaded(play.uri, since, LOAD_WAIT_MS) && stillWanted()) e.seekTo(position)
+    }
+
+    private fun continueAfterContext(e: NativeEngine, ended: EngineEvent.ContextEnded) {
+        val request = recoveryGeneration.get()
+        val autoplay = com.music.spotui.data.preferences.AutoplayPref
+        if (!autoplay.on || !ended.uri.startsWith("spotify:track:") || !canRecover(e, request)) return
+        scope.launch {
+            skipStep("Autoplay after context") {
+                val spotify = MyspotiRuntime.spotify
+                val radio = spotify.extras.radio(ended.uri) ?: return@skipStep
+                val next = spotify.playlists.tracks(radio, 0, 30).items.firstOrNull {
+                    it.uri != ended.uri && it.uri.startsWith("spotify:track:")
+                } ?: return@skipStep
+                if (autoplay.on && canRecover(e, request) && e.now.value?.uri.let { it == null || it == ended.uri }) {
+                    e.play(radio, next.uri, stillWanted = { autoplay.on && canRecover(e, request) })
+                }
+            }
+        }
+    }
+
+    private const val NEXT_QUIET_MS = 320L
+    private const val NEXT_BATCH_MAX_MS = 2_000L
+    private const val STEP_TIMEOUT_MS = 8_000L
+    private const val SKIP_WATCH_MS = 6_000L
+    private const val SKIP_STEP_MS = 5_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
-    private var engine: NativeEngine? = null
-    private var player: Media3DrmPlayer? = null
+    @Volatile private var engine: NativeEngine? = null
+    @Volatile private var player: Media3DrmPlayer? = null
     private var http: ChromiumHttp? = null
     @Volatile private var commandAtMs = 0L
     @Volatile private var tapAtMs = 0L
@@ -278,9 +538,18 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                     if (ev is EngineEvent.Failure || ev is EngineEvent.Unauthorized) log("attention: $ev")
                     // The player itself failed (the licence refused, the file unreadable): the page takes over.
                     if (ev is EngineEvent.Failure && ev.message.startsWith("player:")) setAside(ev.message)
-                    // The dealer closed: no command reaches the engine any more; the next use starts it again.
-                    if (ev is EngineEvent.Disconnected) dropped(e)
+                    when (ev) {
+                        is EngineEvent.AdStalled -> recoverFromAd(e, ev)
+                        is EngineEvent.PlaybackTaken -> takeBack(e, ev)
+                        is EngineEvent.ContextEnded -> continueAfterContext(e, ev)
+                        EngineEvent.Disconnected -> dropped(e)
+                        else -> Unit
+                    }
                 }
+            }
+            e.skipAds = {
+                com.music.spotui.data.preferences.AdBlockPref.on &&
+                    MyspotiRuntime.api.jam.session.value?.isHost != false
             }
             log("starting: widevine ${WidevineInfo.summary}, ${config.deviceName}, app ${config.appVersion}")
             e.start()
@@ -305,13 +574,17 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             lock.withLock {
                 if (engine !== e) return@withLock
                 log("the dealer closed: the engine leaves the account and is started again in the background")
+                val playback = e.now.value?.takeUnless { mirrors }
+                val disconnectWasPaused = pauseRequested
+                val request = recoveryGeneration.get()
+                player?.stop()
                 runCatching { e.close() }
                 player?.release()
                 engine = null; player = null; _current.value = null
                 cancelWarm()
                 // A short life is a flapping connection: the backoff goes on instead of starting over.
                 if (System.currentTimeMillis() - startedAt > HEALTHY_MS) restartAttempt = 0
-                scheduleRestart()
+                scheduleRestart(playback.takeUnless { disconnectWasPaused }, request)
             }
         }
     }
@@ -321,7 +594,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     private var restartAttempt = 0
 
     /** Starts the engine again after a drop, [restartDelayMs] apart, for as long as the account wants it (see [wantsEngine]). */
-    private fun scheduleRestart() {
+    private fun scheduleRestart(playback: NativeEngine.Now?, request: Long) {
         restartJob?.cancel()
         restartJob = scope.launch {
             while (true) {
@@ -330,7 +603,16 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 if (!wantsEngine()) return@launch log("no restart: the engine is not wanted now")
                 if (!com.music.spotui.data.offline.OfflineStore.isOnline(Graph.app)) continue
                 runCatching { started(Graph.app, forceL3 = false) }
-                    .onSuccess { return@launch }
+                    .onSuccess { restarted ->
+                        playback?.takeIf { recoveryGeneration.get() == request }?.let { previous ->
+                            val currentRequest = request
+                            runCatching {
+                                val play = PlayRequest(previous.contextUri ?: previous.uri, previous.uri, previous.positionMs)
+                                replayOnNative(restarted, play) { canRecover(restarted, currentRequest) }
+                            }.onFailure { log("could not resume after dealer restart: ${it.message}") }
+                        }
+                        return@launch
+                    }
                     .onFailure { log("restart failed (attempt $restartAttempt): ${it.javaClass.simpleName}: ${it.message}") }
             }
         }
@@ -373,6 +655,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
 
     private suspend fun stop() = lock.withLock {
         restartJob?.cancel(); restartAttempt = 0; cancelWarm()
+        player?.stop()
         engine?.let { runCatching { it.close() }.onFailure { t -> log("close failed: ${t.message}") } }
         player?.release()
         engine = null

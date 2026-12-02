@@ -31,8 +31,8 @@ import kotlinx.coroutines.flow.SharedFlow
  * [sessionUrls]. It relays the page script's messages (`window.MyspotiHost.postMessage`, a web message
  * listener taken only from [origin]'s main frame) and says when a page finished loading.
  *
- * Unlike Spotify's page it blocks, rewrites and hides nothing: no request is refused, and the page
- * sees its real visibility (a hidden view is hidden to it), so what the provider does with a hidden
+ * An optional [documentStartScript] filters provider-specific player responses before the site
+ * reads them. The host itself refuses no requests. The page sees its real visibility (a hidden view is hidden to it), so what the provider does with a hidden
  * page on the user's plan is what happens. Its media is unheard from the first play of each document
  * (a volume of 0.001, never "muted": Chromium pauses muted media of a hidden page), before the page
  * script is in. A page whose renderer dies is made again at once and loads [origin] ([gone]): the
@@ -45,7 +45,27 @@ class HiddenPageHost(
     private val origin: String,
     private val sessionUrls: List<String>,
     private val userAgent: String?,
+    documentStartScript: String? = null,
 ) : PageHost, SessionCookies {
+    private var startScript = documentStartScript
+    private var startScriptHandler: androidx.webkit.ScriptHandler? = null
+
+    /** Reinstall the provider script for the next document and refresh a currently open page. */
+    fun setDocumentStartScript(script: String?) = main.post {
+        if (startScript == script) return@post
+        startScript = script
+        _view?.let { web ->
+            installStartScript(web)
+            if (loaded) web.reload()
+        }
+    }
+
+    private fun installStartScript(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        startScriptHandler?.remove()
+        startScriptHandler = WebViewCompat.addDocumentStartJavaScript(web, QUIET_MEDIA + "\n" + startScript.orEmpty(), setOf(origin))
+    }
+
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
@@ -89,11 +109,13 @@ class HiddenPageHost(
         val web = this
         cookies().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
         channel = exposeChannel(this)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(this, QUIET_MEDIA, setOf(origin))
-        }
+        startScriptHandler = null
+        installStartScript(this)
         webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if ((url == origin || url.startsWith("$origin/")) && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    startScript?.let { view.evaluateJavascript(it, null) }
+                }
                 channel?.let { it.newPage(); view.evaluateJavascript(it.shim(), null) }
             }
 

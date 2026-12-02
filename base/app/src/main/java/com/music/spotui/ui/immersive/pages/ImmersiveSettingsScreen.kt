@@ -407,6 +407,13 @@ private fun PlaybackPage(navController: NavController, open: (SettingsPage) -> U
             }
             row {
                 ImmersiveSwitchRow(
+                    stringResource(R.string.settings_block_ads_title), checked = com.music.spotui.data.preferences.AdBlockPref.on,
+                    onChecked = { com.music.spotui.data.preferences.AdBlockPref.set(ctx, it) },
+                    detail = stringResource(R.string.settings_block_ads_detail),
+                )
+            }
+            row {
+                ImmersiveSwitchRow(
                     stringResource(R.string.settings_keep_playing_title), checked = keepPlaying,
                     onChecked = { keepPlaying = it; app.myspoti.host.android.PlaybackService.setKeepsPlayingOnClose(ctx, it) },
                     detail = stringResource(R.string.settings_keep_playing_detail),

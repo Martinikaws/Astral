@@ -9,6 +9,10 @@
 - Enhanced local LRC files can highlight individual words. The wide Immersive player and its lyrics pane share one background.
 - Live Radio shows the last ten stations you played.
 - Listening Recap shows play counts for Spotify, downloads and local files alongside minutes.
+- **Spotify playback.** Next recovers from stalled skips and ad breaks. Rapid Next taps can jump directly to their destination when the queue is known.
+- **Playback controls.** Pause reaches the player that owns playback. Starting a silent Spotify mirror no longer pauses local audio through the media session.
+- **Playback reliability.** The native engine can resume after a Dealer reconnect, and slow CDN requests fall back to another transport or host.
+- **Block playback ads.** On by default in Playback settings. Filters local Spotify web playback and YouTube Music's web session, and mutes ads on Spotify Connect devices selected in Astral.
 
 ## v1.0.10 — Faster playback and automatic Soloist (2026-11-25)
 

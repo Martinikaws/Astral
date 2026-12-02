@@ -11,6 +11,8 @@ import app.myspoti.host.android.Logbook
 import app.myspoti.host.android.MyspotiRuntime
 import app.myspoti.ytmusic.Ytm
 import app.myspoti.ytmusic.YtmAccount
+import app.myspoti.ytmusic.YtmAdBlock
+import com.music.spotui.data.preferences.AdBlockPref
 import com.music.spotui.data.preferences.AccountProviderPref
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -29,7 +31,18 @@ object YtmRuntime {
 
     val host: HiddenPageHost by lazy {
         made = true
-        HiddenPageHost(Graph.app, PROFILE, Ytm.ORIGIN, Ytm.SESSION_URLS, if (MyspotiRuntime.isStarted) MyspotiRuntime.host.userAgent else null)
+        fun filter(enabled: Boolean) = if (enabled) YtmAdBlock.SCRIPT else null
+        HiddenPageHost(
+            Graph.app, PROFILE, Ytm.ORIGIN, Ytm.SESSION_URLS,
+            if (MyspotiRuntime.isStarted) MyspotiRuntime.host.userAgent else null,
+            documentStartScript = filter(AdBlockPref.on),
+        ).also { pageHost ->
+            MyspotiRuntime.scope.launch {
+                androidx.compose.runtime.snapshotFlow { AdBlockPref.on }.collect { enabled ->
+                    pageHost.setDocumentStartScript(filter(enabled))
+                }
+            }
+        }
     }
 
     val account: YtmAccount by lazy {

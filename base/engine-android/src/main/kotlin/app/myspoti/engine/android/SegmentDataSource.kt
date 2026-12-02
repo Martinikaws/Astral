@@ -19,7 +19,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
@@ -149,49 +152,97 @@ internal class CdnItem(
         }
     }
 
-    fun takeReady(start: Long): ByteArray? = ready.remove(start)
+    fun takeReady(start: Long): ByteArray? =
+        if (start == 0L || start == media.firstSegmentOffset) ready[start] else ready.remove(start)
     fun peekInit(): ByteArray? = ready[0L]
 
     /** One range from the CDN, trying the storage-resolve URLs in order from the last good one. */
     suspend fun fetch(range: LongRange, prefetch: Boolean = false): ByteArray {
         val urls = media.cdnUrls
+        val now = System.currentTimeMillis()
+        val ordered = urls.indices.map { (urlIndex + it) % urls.size }.sortedBy { index ->
+            (hostPenalties[cdnHost(urls[index])] ?: 0L) > now
+        }
         var last: Exception? = null
-        repeat(urls.size) { attempt ->
-            val i = (urlIndex + attempt) % urls.size
-            val url = urls[i]
+        for (index in ordered) {
+            val url = urls[index]
+            val host = cdnHost(url)
             val rangeHeader = if (range.last == Long.MAX_VALUE) "bytes=${range.first}-" else "bytes=${range.first}-${range.last}"
             val t0 = System.currentTimeMillis()
             try {
-                val r = http.request(HttpRequest("GET", url, media.cdnHeaders + ("range" to rangeHeader)))
+                val native = if (range.last != Long.MAX_VALUE && now >= rustCooldownUntil && RustAudioTransport.available) {
+                    try {
+                        RustAudioTransport.fetch(url, media.cdnHeaders, range)
+                            ?.takeIf { it.size.toLong() == range.last - range.first + 1 }
+                            ?: throw IOException("native CDN timed out or returned the wrong range")
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        rustCooldownUntil = System.currentTimeMillis() + RUST_COOLDOWN_MS
+                        log("rust cdn $rangeHeader failed on $host, falling back to http")
+                        null
+                    } catch (_: UnsatisfiedLinkError) {
+                        rustCooldownUntil = System.currentTimeMillis() + RUST_COOLDOWN_MS
+                        null
+                    }
+                } else null
+                val body = native ?: fetchViaHttp(url, range, rangeHeader)
                 val ms = System.currentTimeMillis() - t0
-                val host = url.substringAfter("://").substringBefore('/')
-                log("cdn $rangeHeader -> ${r.status} ${r.body.size} B in $ms ms ($host${if (prefetch) ", preload" else ""})")
-                val body = when (r.status) {
-                    206 -> r.body
-                    // A server that ignores Range sends the whole file: keep the asked part.
-                    200 -> r.body.copyOfRange(range.first.toInt().coerceAtMost(r.body.size),
-                        if (range.last == Long.MAX_VALUE) r.body.size else (range.last + 1).toInt().coerceAtMost(r.body.size))
-                    else -> throw IOException("HTTP ${r.status}")
+                val transport = if (native != null) "rust cdn" else "cdn"
+                log("$transport $rangeHeader -> ${body.size} B in $ms ms ($host${if (prefetch) ", preload" else ""})")
+                if (ms > SLOW_HOST_MS && urls.size > 1) {
+                    hostPenalties[host] = System.currentTimeMillis() + PENALTY_MS
+                } else {
+                    hostPenalties.remove(host)
+                    urlIndex = index
                 }
-                urlIndex = i
                 totalBytes.addAndGet(body.size.toLong())
                 fetchMs.addAndGet(ms)
                 if (range.first >= media.firstSegmentOffset && media.firstSegmentOffset > 0) segmentsFetched.incrementAndGet()
                 if (firstBytesLatencyMs == 0L && loadedAtMs > 0 && !prefetch) firstBytesLatencyMs = System.currentTimeMillis() - loadedAtMs
                 return body
             } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
                 throw InterruptedIOException("cdn fetch interrupted")
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-                log("cdn $rangeHeader failed on ${url.substringAfter("://").substringBefore('/')}: ${e.message}")
+                currentCoroutineContext().ensureActive()
                 last = e
+                hostPenalties[host] = System.currentTimeMillis() + PENALTY_MS
+                log("cdn $rangeHeader failed on $host: ${e.javaClass.simpleName}")
             }
         }
-        throw IOException("every CDN URL failed for ${media.fileId}: ${last?.message}", last)
+        urls.forEach { hostPenalties.remove(cdnHost(it)) }
+        throw IOException("every CDN URL failed for ${media.fileId}", last)
     }
+
+    private suspend fun fetchViaHttp(url: String, range: LongRange, rangeHeader: String): ByteArray {
+        val response = withTimeoutOrNull(HTTP_TIMEOUT_MS) {
+            http.request(HttpRequest("GET", url, media.cdnHeaders + ("range" to rangeHeader)))
+        } ?: throw IOException("CDN HTTP timed out")
+        return when (response.status) {
+            206 -> response.body
+            // A server that ignores Range may send the whole file.
+            200 -> response.body.copyOfRange(
+                range.first.coerceAtMost(response.body.size.toLong()).toInt(),
+                if (range.last == Long.MAX_VALUE) response.body.size
+                else (range.last + 1).coerceAtMost(response.body.size.toLong()).toInt(),
+            )
+            else -> throw IOException("CDN HTTP ${response.status}")
+        }
+    }
+
+    private fun cdnHost(url: String) = url.substringAfter("://").substringBefore('/').substringBefore('?')
 
     /** Average transfer rate of the fetches so far, bits per second. */
     fun bandwidthBps(): Long = fetchMs.get().takeIf { it > 0 }?.let { totalBytes.get() * 8_000 / it } ?: 0
+
+    companion object {
+        private const val SLOW_HOST_MS = 5_000L
+        private const val PENALTY_MS = 300_000L
+        private const val HTTP_TIMEOUT_MS = 8_000L
+        private const val RUST_COOLDOWN_MS = 60_000L
+        @Volatile private var rustCooldownUntil = 0L
+        private val hostPenalties = ConcurrentHashMap<String, Long>()
+    }
 }
 
 /**

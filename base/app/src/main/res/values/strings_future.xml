@@ -37,4 +37,6 @@
     <string name="settings_genius_detail">What songs mean and the annotations on their lines, and Genius lyrics when no other source has them. Off: nothing is asked of Genius.</string>
     <string name="welcome_start">Get started</string>
     <string name="setup_account_spotify_next">You sign in next, on Spotify\'s own page. Astral never sees your password.</string>
+    <string name="settings_block_ads_title">Block playback ads</string>
+    <string name="settings_block_ads_detail">Filter Spotify and YouTube Music web-player ads and mute ads on selected Spotify Connect devices.</string>
 </resources>

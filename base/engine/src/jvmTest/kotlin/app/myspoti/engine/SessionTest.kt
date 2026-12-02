@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -60,6 +61,7 @@ class SessionTest {
         assertEquals("153889", started.str("sub_state", "duration"))
         // The answer of the first PUT is the machine the next one refers to.
         assertEquals("ChTresponse1", started.str("state_ref", "state_machine_id"))
+        runCurrent()
         // Next track preloaded once playing.
         assertEquals("preload ${rig.trackUriOf(rig.advanceOf(2))}", rig.player.calls[1])
 
@@ -111,6 +113,7 @@ class SessionTest {
         rig.engine.handlePlayerEvent(PlayerEvent.Loaded(150_274))
         rig.engine.handlePlayerEvent(PlayerEvent.Playing(120_752))
         rig.playFor(120_752, 150_062)
+        runCurrent() // Let the independent preload finish before checking report order.
         val before = rig.http.requests.size
         rig.engine.handlePlayerEvent(PlayerEvent.Ended(150_274))
 
@@ -351,6 +354,203 @@ class SessionTest {
         assertEquals("stop", rig.player.calls.last())
     }
 
+    @Test
+    fun ten_next_steps_send_one_targeted_command_and_load_only_the_final_track() = runTest {
+        val rig = playing(this)
+        val queue = (1..10).map {
+            val uri = if (it == 1) rig.trackUriOf(6) else "spotify:track:test$it"
+            NativeEngine.QueueEntry(uri, "queue-$it")
+        }
+            .toMutableList().also { it[9] = NativeEngine.QueueEntry(rig.trackUriOf(6), "final-uid") }
+        val snapshot = NativeEngine.ForwardQueue(NativeEngine.QueueEntry(rig.trackUriOf(2), rig.states[2].jsonObject["track_uid"]?.jsonPrimitive?.content), queue)
+        assertTrue(rig.engine.jumpForward(10) { snapshot })
+        val command = rig.http.requests.single { "/player/command/" in it.url }.let(rig.http::json)
+        assertEquals("skip_next", command.str("command", "endpoint"))
+        assertEquals(rig.trackUriOf(6), command.str("command", "track", "uri"))
+        assertEquals("final-uid", command.str("command", "track", "uid"))
+        rig.engine.handleDealerFrame(rig.replaceState(6, paused = false))
+        assertEquals(2, rig.player.calls.count { it.startsWith("load ") })
+        assertEquals(rig.trackUriOf(6), rig.player.loaded?.trackUri)
+    }
+
+    @Test
+    fun burst_counts_from_native_track_when_page_queue_is_one_track_behind() = runTest {
+        val rig = playing(this)
+        val pageCurrent = NativeEngine.QueueEntry("spotify:track:previous", "previous-uid")
+        val nativeCurrent = NativeEngine.QueueEntry(rig.trackUriOf(2), "page-current-uid")
+        val next = NativeEngine.QueueEntry(rig.trackUriOf(6), "page-next-uid")
+        val target = NativeEngine.QueueEntry("spotify:track:destination", "destination-uid")
+        assertTrue(rig.engine.jumpForward(2) { NativeEngine.ForwardQueue(pageCurrent, listOf(nativeCurrent, next, target)) })
+        val command = rig.http.requests.single { "/player/command/" in it.url }.let(rig.http::json)
+        assertEquals(target.uri, command.str("command", "track", "uri"))
+    }
+
+    @Test
+    fun burst_accepts_a_different_queue_uid_only_if_native_next_agrees() = runTest {
+        val rig = playing(this)
+        val current = NativeEngine.QueueEntry(rig.trackUriOf(2), "web-uid")
+        val next = NativeEngine.QueueEntry(rig.trackUriOf(6), "next-uid")
+        val target = NativeEngine.QueueEntry("spotify:track:destination", "destination-uid")
+        assertFalse(rig.engine.jumpForward(2) { NativeEngine.ForwardQueue(current, listOf(target, next)) })
+        assertTrue(rig.engine.jumpForward(2) { NativeEngine.ForwardQueue(current, listOf(next, target)) })
+        val command = rig.http.requests.single { "/player/command/" in it.url }.let(rig.http::json)
+        assertEquals(target.uri, command.str("command", "track", "uri"))
+    }
+
+    @Test
+    fun burst_does_not_jump_from_a_stale_queue_or_to_an_ambiguous_entry() = runTest {
+        val rig = playing(this)
+        val current = NativeEngine.QueueEntry(rig.trackUriOf(2), rig.states[2].jsonObject["track_uid"]?.jsonPrimitive?.content)
+        val target = NativeEngine.QueueEntry(rig.trackUriOf(6), null)
+        assertFalse(rig.engine.jumpForward(2) { NativeEngine.ForwardQueue(target, listOf(current, target)) })
+        assertFalse(rig.engine.jumpForward(2) { NativeEngine.ForwardQueue(current, listOf(target, target)) })
+        assertFalse(rig.engine.jumpForward(3) { NativeEngine.ForwardQueue(current, listOf(target)) })
+        assertEquals(0, rig.http.count("/player/command/"))
+    }
+
+    @Test
+    fun rotating_ad_ids_do_not_restart_the_recovery_budget() = runTest {
+        val rig = Rig(backgroundScope)
+        rig.start()
+        val raw = rig.replaceState(2, paused = false, seekTo = 0)
+            .replace("\"content_type\":\"TRACK\"", "\"content_type\":\"AD\"")
+        repeat(12) { i ->
+            val frame = raw.replace(rig.trackUriOf(2), "spotify:ad:rotating-$i")
+            rig.engine.handleDealerFrame(frame)
+            runCurrent()
+        }
+        assertEquals(1, rig.http.count("/player/command/"))
+    }
+
+    @Test
+    fun repeated_ad_state_does_not_flood_skip_commands() = runTest {
+        val rig = Rig(backgroundScope)
+        rig.start()
+        val frame = rig.replaceState(2, paused = false, seekTo = 0)
+            .replace("\"content_type\":\"TRACK\"", "\"content_type\":\"AD\"")
+        repeat(5) {
+            rig.engine.handleDealerFrame(frame)
+            runCurrent()
+        }
+        assertEquals(1, rig.http.count("/player/command/"))
+    }
+
+    @Test
+    fun unacknowledged_skip_command_unlocks_after_timeout() = runTest {
+        val rig = playing(this)
+        rig.engine.skipNext()
+        advanceTimeBy(3_000)
+        runCurrent()
+        rig.engine.skipNext()
+        val skipPosts = rig.http.requests.count { "/player/command/" in it.url }
+        assertEquals(2, skipPosts)
+    }
+
+    /** A transfer has no dealer ack of its own: it must not eat the skip's ack (reported: rapid
+     * Next taps after a takeover stayed on the last song, waiting 2.5 s for each command's guard). */
+    @Test
+    fun a_transfer_does_not_swallow_the_next_skip_ack() = runTest {
+        val rig = playing(this)
+        rig.engine.transfer()
+        rig.engine.skipNext()
+        val next = launch { rig.engine.pause() }
+        runCurrent()
+        assertFalse(next.isCompleted, "the next command waits for the dealer's echo")
+        rig.engine.handleDealerFrame(rig.replaceState(rig.advanceOf(2), paused = false, seekTo = 0))
+        runCurrent()
+        assertTrue(next.isCompleted, "the echo of the skip releases the command lock at once")
+    }
+
+    /** A takeover reports the song and position it stopped at, so the app can pull it back. */
+    @Test
+    fun another_device_taking_playback_reports_the_song_and_position() = runTest {
+        val rig = playing(this)
+        val seen = ArrayList<EngineEvent>()
+        val collect = launch { rig.engine.events.collect { seen += it } }
+        runCurrent()
+        rig.playFor(0, 40_000)
+        rig.engine.handleDealerFrame(rig.clearState())
+        runCurrent()
+        val taken = seen.filterIsInstance<EngineEvent.PlaybackTaken>().single()
+        assertEquals(rig.trackUriOf(2), taken.uri)
+        assertEquals(40_000L, taken.positionMs)
+        assertNull(rig.engine.now.value)
+        collect.cancel()
+    }
+
+    /** The end of a list reports the song it ended on: the caller's autoplay must not depend on
+     * "now", which a dealer frame taking playback away clears before the event is handled. */
+    @Test
+    fun end_of_context_event_names_the_last_song() = runTest {
+        val rig = Rig(backgroundScope)
+        rig.start()
+        val seen = ArrayList<EngineEvent>()
+        val collect = launch { rig.engine.events.collect { seen += it } }
+        runCurrent()
+        val noTransitions = kotlinx.serialization.json.JsonObject(rig.states[2].jsonObject + ("transitions" to kotlinx.serialization.json.JsonObject(emptyMap())))
+        val sm = kotlinx.serialization.json.JsonObject(rig.machine + mapOf(
+            "state_machine_id" to kotlinx.serialization.json.JsonPrimitive("end-machine"),
+            "states" to kotlinx.serialization.json.JsonArray(listOf(noTransitions)),
+        ))
+        // The PUT answer must not put the fixture's transitions back.
+        rig.http.machine = sm
+        val p = kotlinx.serialization.json.JsonObject(rig.payload + mapOf(
+            "state_machine" to sm,
+            "state_ref" to kotlinx.serialization.json.buildJsonObject {
+                put("state_index", kotlinx.serialization.json.JsonPrimitive(0))
+                put("paused", kotlinx.serialization.json.JsonPrimitive(false))
+                put("active_alias", kotlinx.serialization.json.JsonNull)
+            },
+            "seek_to" to kotlinx.serialization.json.JsonNull,
+        ))
+        val frame = kotlinx.serialization.json.JsonObject(mapOf(
+            "type" to kotlinx.serialization.json.JsonPrimitive("message"),
+            "uri" to kotlinx.serialization.json.JsonPrimitive("hm://track-playback/v1/command"),
+            "payloads" to kotlinx.serialization.json.JsonArray(listOf(p)),
+        )).toString()
+        rig.engine.handleDealerFrame(frame)
+        rig.engine.handlePlayerEvent(PlayerEvent.Ended(0))
+        runCurrent()
+        assertTrue(seen.any { it is EngineEvent.ContextEnded }, seen.toString())
+        val ended = seen.filterIsInstance<EngineEvent.ContextEnded>().single()
+        assertEquals(rig.trackUriOf(2), ended.uri)
+        collect.cancel()
+    }
+
+    @Test
+    fun a_stalled_ad_hands_over_once_without_loading_or_reporting_it() = runTest {
+        val rig = Rig(backgroundScope)
+        val seen = ArrayList<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.engine.events.collect { seen += it } }
+        rig.start()
+        val frame = rig.replaceState(2, paused = false).replace("\"content_type\":\"TRACK\"", "\"content_type\":\"AD\"")
+        rig.engine.handleDealerFrame(frame)
+        runCurrent()
+        advanceTimeBy(3_000)
+        runCurrent()
+        rig.engine.handleDealerFrame(frame)
+        runCurrent()
+
+        assertEquals(1, seen.filterIsInstance<EngineEvent.AdStalled>().size)
+        assertEquals(1, rig.http.count("/player/command/"))
+        assertTrue(rig.http.debugSources().isEmpty())
+        assertEquals(listOf("stop"), rig.player.calls)
+    }
+
+    @Test
+    fun disabling_ad_blocking_hands_the_break_to_the_page_without_attempting_a_native_skip() = runTest {
+        val rig = Rig(backgroundScope)
+        val seen = ArrayList<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.engine.events.collect { seen += it } }
+        rig.engine.skipAds = { false }
+        rig.start()
+        rig.engine.handleDealerFrame(rig.replaceState(2, paused = false).replace("\"content_type\":\"TRACK\"", "\"content_type\":\"AD\""))
+        runCurrent()
+        assertTrue(seen.any { it is EngineEvent.AdStalled })
+        assertEquals(0, rig.http.count("/player/command/"))
+        assertTrue(rig.http.debugSources().isEmpty())
+    }
+
     /** A rig playing state 2 from 0, 10 s in (started_playing sent, next track preloaded). */
     @Test
     fun warm_preloads_a_track_and_unwarm_frees_it() = runTest {
@@ -381,6 +581,7 @@ class SessionTest {
         rig.engine.handleDealerFrame(rig.replaceState(2, paused = false, seekTo = 0))
         rig.engine.handlePlayerEvent(PlayerEvent.Playing(0))
         rig.playFor(0, 10_000)
+        scope.runCurrent()
         return rig
     }
 }
