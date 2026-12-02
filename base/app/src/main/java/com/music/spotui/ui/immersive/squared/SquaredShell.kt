@@ -26,6 +26,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -58,10 +59,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +89,7 @@ import com.adamglin.phosphoricons.fill.MusicNotes
 import com.music.spotui.ui.components.AddToPlaylistSheet
 import com.music.spotui.ui.components.DevicesSheet
 import com.music.spotui.ui.components.LyricsSourceSheet
+import com.music.spotui.ui.components.windowSize
 import com.music.spotui.ui.immersive.shell.LocalImmersiveChrome
 import com.music.spotui.ui.immersive.shell.rememberTabNavigation
 import com.music.spotui.ui.immersive.squared.components.AmbientArtworkBackground
@@ -156,6 +160,7 @@ fun SquaredShell(
     val model = rememberSquaredPlayer(navController)
     val playback = model.playback
     val tabs = rememberTabNavigation(navController)
+    val tabletDock = windowSize().large
 
     val pageBackdrop = rememberLayerBackdrop()
     val playerBackdrop = rememberLayerBackdrop()
@@ -187,7 +192,9 @@ fun SquaredShell(
     val glassStore = remember(context) { SquaredGlassStore.of(context) }
     val barFolds by glassStore.barFolds.collectAsState()
     val glassConfig by glassStore.config.collectAsState()
-    LaunchedEffect(chrome?.minimized, barFolds) { if (chrome?.minimized == true && barFolds) barScroll.inline() else barScroll.expand() }
+    LaunchedEffect(chrome?.minimized, barFolds, tabletDock) {
+        if (!tabletDock && chrome?.minimized == true && barFolds) barScroll.inline() else barScroll.expand()
+    }
     LaunchedEffect(barScroll.isInline) { if (!barScroll.isInline) chrome?.expand() }
 
     var showDevices by remember { mutableStateOf(false) }
@@ -216,13 +223,21 @@ fun SquaredShell(
     val density = LocalDensity.current
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeUp = WindowInsets.ime.getBottom(density) > 0
+    val chromeVisible = !tabs.fullScreen && !imeUp
+    var tabletChromeHeight by remember(tabletDock, navBar, density, playback.hasItem) { mutableStateOf<Dp?>(null) }
+    val tabletClearance = if (!tabletDock) null else if (chromeVisible) {
+        (tabletChromeHeight ?: (navBar + BarHeight + 8.dp + if (playback.hasItem) 64.dp else 0.dp)) + 16.dp
+    } else navBar
 
     Box(modifier.fillMaxSize()) {
         // The page: recorded as the backdrop the glass bends.
         // In-page glass must not sample the layer it is drawn into (that recurses on the render
         // thread), so the page gets an empty backdrop: its glass degrades to tinted glass.
         Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
-            CompositionLocalProvider(LocalAppBackdrop provides remember { emptyBackdrop() }) { content() }
+            CompositionLocalProvider(
+                LocalAppBackdrop provides remember { emptyBackdrop() },
+                LocalSquaredTabletClearance provides tabletClearance,
+            ) { content() }
         }
 
         SquaredTheme(seed = ambientAccent, darkTheme = true) {
@@ -250,56 +265,55 @@ fun SquaredShell(
                 }
                 GlassWarmUp(pageBackdrop)
 
-                if (!tabs.fullScreen && !imeUp) {
+                if (chromeVisible) {
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .graphicsLayer { alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) },
                     ) {
+                        val miniPlayer: @Composable (Modifier) -> Unit = { playerModifier ->
+                            CompositionLocalProvider(LocalGlassEffectConfig provides chromeConfig) {
+                                FloatingMiniPlayer(
+                                    state = playback,
+                                    positionMs = model.positionMs,
+                                    remoteLabel = null,
+                                    modifier = playerModifier
+                                        .fillMaxWidth()
+                                        .then(miniGlass)
+                                        .draggable(
+                                            state = rememberDraggableState { delta ->
+                                                if (dragging && playerTravelPx > 0f) {
+                                                    dragPosition = (dragPosition - delta / playerTravelPx).coerceIn(0f, 1f)
+                                                }
+                                            },
+                                            orientation = Orientation.Vertical,
+                                            onDragStarted = {
+                                                dragPosition = expand.value.coerceIn(0f, 1f)
+                                                dragging = true
+                                            },
+                                            onDragStopped = { velocity ->
+                                                if (dragging) {
+                                                    PlayerSheet.open.value = squaredDragOpens(dragPosition, velocity)
+                                                    dragging = false
+                                                }
+                                            },
+                                        ),
+                                    inline = LocalFloatingTabBarInline.current,
+                                    collapseProgress = LocalFloatingTabBarCollapseProgress.current?.invoke(),
+                                    onClick = { PlayerSheet.open.value = true },
+                                    onTogglePlay = model.actions.playPause,
+                                    onNext = model.actions.next,
+                                    onPrevious = model.actions.previous,
+                                    onSeek = model.actions.seekTo,
+                                )
+                            }
+                        }
                         val accessory: (@Composable androidx.compose.animation.SharedTransitionScope.(
                             Modifier,
                             androidx.compose.animation.AnimatedVisibilityScope,
-                        ) -> Unit)? = if (playback.hasItem) {
-                            { accessoryModifier, _ ->
-                                CompositionLocalProvider(LocalGlassEffectConfig provides chromeConfig) {
-                                    FloatingMiniPlayer(
-                                        state = playback,
-                                        positionMs = model.positionMs,
-                                        remoteLabel = null,
-                                        modifier = accessoryModifier
-                                            .fillMaxWidth()
-                                            .then(miniGlass)
-                                            .draggable(
-                                                state = rememberDraggableState { delta ->
-                                                    if (dragging && playerTravelPx > 0f) {
-                                                        dragPosition = (dragPosition - delta / playerTravelPx).coerceIn(0f, 1f)
-                                                    }
-                                                },
-                                                orientation = Orientation.Vertical,
-                                                onDragStarted = {
-                                                    dragPosition = expand.value.coerceIn(0f, 1f)
-                                                    dragging = true
-                                                },
-                                                onDragStopped = { velocity ->
-                                                    if (dragging) {
-                                                        PlayerSheet.open.value = squaredDragOpens(dragPosition, velocity)
-                                                        dragging = false
-                                                    }
-                                                },
-                                            ),
-                                        inline = LocalFloatingTabBarInline.current,
-                                        collapseProgress = LocalFloatingTabBarCollapseProgress.current?.invoke(),
-                                        onClick = { PlayerSheet.open.value = true },
-                                        onTogglePlay = model.actions.playPause,
-                                        onNext = model.actions.next,
-                                        onPrevious = model.actions.previous,
-                                        onSeek = model.actions.seekTo,
-                                    )
-                                }
-                            }
-                        } else {
-                            null
-                        }
+                        ) -> Unit)? = if (!tabletDock && playback.hasItem) {
+                            { accessoryModifier, _ -> miniPlayer(accessoryModifier) }
+                        } else null
 
                         val surfaceTint = ambientAccent
                         val barInk = inkTintedBy(surfaceTint)
@@ -315,14 +329,11 @@ fun SquaredShell(
                         val here = tabRoutes.indexOfFirst { it.route == active }.coerceAtLeast(0)
                         val hereState = rememberUpdatedState(here)
 
-                        CappedFontScale {
+                        val navBarContent: @Composable (Modifier) -> Unit = { navModifier ->
                             FloatingTabBar(
                                 selectedTabKey = active,
                                 scrollConnection = barScroll,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = BarMargin)
-                                    .padding(bottom = navBar + 8.dp),
+                                modifier = navModifier,
                                 tabBarContentModifier = glass,
                                 colors = FloatingTabBarDefaults.colors(
                                     backgroundColor = GlassFilm,
@@ -389,6 +400,28 @@ fun SquaredShell(
                                         onClick = { tabs.onTabClick(route) },
                                     )
                                 }
+                            }
+                        }
+                        CappedFontScale {
+                            if (tabletDock) {
+                                SquaredTabletDock(
+                                    modifier = Modifier.onSizeChanged { size ->
+                                        tabletChromeHeight = with(density) { size.height.toDp() }
+                                    },
+                                    bottomInset = navBar,
+                                    player = if (playback.hasItem) {
+                                        { playerModifier ->
+                                            miniPlayer(playerModifier.background(GlassFilm, barShape).clip(barShape))
+                                        }
+                                    } else null,
+                                    tabs = navBarContent,
+                                )
+                            } else {
+                                navBarContent(
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = BarMargin)
+                                        .padding(bottom = navBar + 8.dp),
+                                )
                             }
                         }
                     }

@@ -483,7 +483,9 @@ fun ModulesScreen(navController: NavHostController) {
 
     val ws = windowSize()
     val hasTrack = title.isNotBlank()
+    val squaredClearance = com.music.spotui.ui.immersive.squared.LocalSquaredTabletClearance.current
     val bottomClearance: Dp = when {
+        squaredClearance != null -> squaredClearance
         ws.navigationRail || ws.chromeInOneRow -> 84.dp
         hasTrack -> 138.dp
         else -> 88.dp

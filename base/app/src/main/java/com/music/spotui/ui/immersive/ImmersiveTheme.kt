@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.data.preferences.LookPref
 import com.music.spotui.data.preferences.StarryNightPref
+import com.music.spotui.ui.immersive.squared.LocalSquaredTabletClearance
 import com.music.spotui.ui.look.ImmersiveDisplay
 import com.music.spotui.ui.look.ImmersiveSans
 import com.music.spotui.ui.theme.AstralLavender
@@ -411,7 +412,9 @@ object Immersive {
     val BottomChrome: Dp
         @Composable get() {
             val w = com.music.spotui.ui.components.windowSize()
+            val squaredClearance = LocalSquaredTabletClearance.current
             return when {
+                squaredClearance != null -> squaredClearance
                 // The mini player (56 dp + 2 dp) over the bar inset (a taskbar or 3-button bar is 48 dp+).
                 w.sideNavigation -> 58.dp + com.music.spotui.ui.immersive.shell.ImmersiveBarInsets
                     .asPaddingValues().calculateBottomPadding() + 12.dp

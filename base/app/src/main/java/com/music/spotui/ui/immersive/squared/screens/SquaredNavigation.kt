@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.music.spotui.di.SongPlayer
+import com.music.spotui.ui.immersive.squared.LocalSquaredTabletClearance
 import com.music.spotui.ui.immersive.squared.model.SquaredTarget
 import com.music.spotui.ui.immersive.squared.model.SquaredTargetKind
 import com.music.spotui.ui.immersive.squared.model.SquaredUris
@@ -73,7 +74,6 @@ fun NavController.openSquared(uri: String, name: String = "", subtitle: String =
 fun rememberSquaredContentPadding(): PaddingValues {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return remember(top, bottom) {
-        PaddingValues(top = top, bottom = bottom + 61.dp + 8.dp + MiniPlayerHeight + 16.dp)
-    }
+    val clearance = LocalSquaredTabletClearance.current ?: (bottom + 61.dp + 8.dp + MiniPlayerHeight + 16.dp)
+    return remember(top, clearance) { PaddingValues(top = top, bottom = clearance) }
 }
