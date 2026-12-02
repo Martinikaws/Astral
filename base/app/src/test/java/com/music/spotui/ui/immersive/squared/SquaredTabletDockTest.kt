@@ -44,10 +44,10 @@ class SquaredTabletDockTest {
         val player = rule.onNodeWithTag("player").getUnclippedBoundsInRoot()
         val tabs = rule.onNodeWithTag("tabs").getUnclippedBoundsInRoot()
 
-        assertEquals(640.dp, player.width)
-        assertEquals(320.dp, tabs.width)
-        assertEquals(dock.left + dock.width / 2, player.left + player.width / 2)
-        assertEquals(dock.left + dock.width / 2, tabs.left + tabs.width / 2)
+        assertEquals(640.dp, (player.right - player.left))
+        assertEquals(320.dp, (tabs.right - tabs.left))
+        assertEquals((dock.left + dock.right) / 2, (player.left + player.right) / 2)
+        assertEquals((dock.left + dock.right) / 2, (tabs.left + tabs.right) / 2)
         assertEquals(8.dp, tabs.top - player.bottom)
         assertEquals(32.dp, dock.bottom - tabs.bottom)
     }
