@@ -1731,6 +1731,9 @@ fun PlayerScreen(
                                     onTogglePlay = onTogglePlay,
                                     onNext = onNext,
                                     onPrevious = onPrevious,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onToggleSmartShuffle = onToggleSmartShuffle,
+                                    onCycleRepeat = onCycleRepeat,
                                     onCover = { panel = PlayerPanel.LYRICS },
                                     modifier = Modifier
                                         .weight(1f)
@@ -2938,9 +2941,15 @@ private fun SongCard(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onToggleSmartShuffle: (() -> Unit)?,
+    onCycleRepeat: () -> Unit,
     onCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Below 276dp the five-button row would clip, so shuffle and repeat move under the cover.
+    var sleeveWidthPx by remember { mutableIntStateOf(-1) }
+    val compact = sleeveWidthPx in 0 until with(LocalDensity.current) { 276.dp.roundToPx() }
     Column(
         modifier.padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2950,6 +2959,7 @@ private fun SongCard(
             Modifier
                 .weight(1f, fill = false)
                 .aspectRatio(1f)
+                .onGloballyPositioned { sleeveWidthPx = it.size.width }
                 .softShadow(RoundedCornerShape(18.dp), elevation = 20.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onCover),
@@ -2968,13 +2978,21 @@ private fun SongCard(
                     .fillMaxHeight(0.42f)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
             )
-            Row(
+            if (!compact) Row(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                CardToggle(
+                    icon = PhosphorIcons.Regular.Shuffle,
+                    description = stringResource(if (state.smartShuffle) R.string.squared_smart_shuffle else R.string.squared_shuffle_play),
+                    active = state.shuffleEnabled,
+                    smart = state.smartShuffle,
+                    onLongClick = onToggleSmartShuffle,
+                    onClick = onToggleShuffle,
+                )
                 CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.squared_previous), 40.dp, state.hasPrevious || state.hasItem, onPrevious)
                 CardButton(
                     if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
@@ -2984,7 +3002,33 @@ private fun SongCard(
                     onTogglePlay,
                 )
                 CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.squared_next), 40.dp, state.hasNext, onNext)
+                CardToggle(
+                    icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) PhosphorIcons.Regular.RepeatOnce else PhosphorIcons.Regular.Repeat,
+                    description = stringResource(R.string.squared_repeat),
+                    active = state.repeatMode != Player.REPEAT_MODE_OFF,
+                    onClick = onCycleRepeat,
+                )
             }
+        }
+        if (compact) Row(
+            Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CardToggle(
+                icon = PhosphorIcons.Regular.Shuffle,
+                description = stringResource(if (state.smartShuffle) R.string.squared_smart_shuffle else R.string.squared_shuffle_play),
+                active = state.shuffleEnabled,
+                smart = state.smartShuffle,
+                onLongClick = onToggleSmartShuffle,
+                onClick = onToggleShuffle,
+            )
+            CardToggle(
+                icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) PhosphorIcons.Regular.RepeatOnce else PhosphorIcons.Regular.Repeat,
+                description = stringResource(R.string.squared_repeat),
+                active = state.repeatMode != Player.REPEAT_MODE_OFF,
+                onClick = onCycleRepeat,
+            )
         }
         Column(Modifier.widthIn(max = 420.dp).padding(top = 12.dp)) {
             GlassProgressBar(
@@ -3040,6 +3084,53 @@ private fun CardButton(
             tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
             modifier = Modifier.size(size * 0.45f),
         )
+    }
+}
+
+/**
+ * Shuffle or repeat over the sleeve: [ToggleIcon]'s behaviour on a 48dp disc, as
+ * [CardButton] is. "On" is a white disc with a dark glyph, so it reads at a glance.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CardToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    smart: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val stateText = stringResource(if (active) R.string.toggle_state_on else R.string.toggle_state_off)
+    val ink = if (active) Color.Black else Color.White
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (active) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.35f))
+            .combinedClickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onClick,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.smart_shuffle_title) else null,
+                onLongClick = onLongClick,
+            )
+            .semantics { stateDescription = stateText },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(if (smart) 26.dp else 20.dp)) {
+            Icon(
+                icon,
+                contentDescription = description,
+                tint = ink,
+                modifier = Modifier.size(20.dp).align(Alignment.BottomStart),
+            )
+            if (smart) Icon(
+                PhosphorIcons.Regular.Sparkle,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(10.dp).align(Alignment.TopEnd),
+            )
+        }
     }
 }
 
