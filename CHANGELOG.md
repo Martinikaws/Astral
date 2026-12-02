@@ -2,17 +2,29 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
-## Unreleased
+## v1.0.11 — Playback recovery, ad blocking and shuffle fixes (2026-12-02)
 
-- Add to Playlist confirms Spotify and on-device saves and reports failures. When Spotify requires permission, the playlist picker offers to reconnect. YouTube Music tracks can be added to playlists you own on YouTube Music.
-- Tap Shuffle in the player for ordinary shuffle. Touch and hold it for Smart Shuffle on Spotify playlists and Liked Songs. Using Shuffle on the playlist that is already playing keeps the current song going.
-- Enhanced local LRC files can highlight individual words. The wide Immersive player and its lyrics pane share one background.
-- Live Radio shows the last ten stations you played.
-- Listening Recap shows play counts for Spotify, downloads and local files alongside minutes.
-- **Spotify playback.** Next recovers from stalled skips and ad breaks. Rapid Next taps can jump directly to their destination when the queue is known.
-- **Playback controls.** Pause reaches the player that owns playback. Starting a silent Spotify mirror no longer pauses local audio through the media session.
-- **Playback reliability.** The native engine can resume after a Dealer reconnect, and slow CDN requests fall back to another transport or host.
-- **Block playback ads.** On by default in Playback settings. Filters local Spotify web playback and YouTube Music's web session, and mutes ads on Spotify Connect devices selected in Astral.
+### New
+- **Block playback ads.** On by default, including on this phone's own Spotify web player (before, only Connect devices were covered). It also filters YouTube Music's web session and mutes ads on Connect devices picked in Astral. Blocking ads breaks Spotify's terms and could put your account at risk; turn it off in Settings, Playback.
+- **Shuffle and repeat beside the lyrics** on wide screens in the Squared Look.
+- Hold Shuffle for Smart Shuffle on Spotify playlists and Liked Songs.
+- YouTube Music songs can be added to playlists you own there.
+- Word-by-word highlighting for enhanced local LRC files, your last ten Live Radio stations, and play counts in Listening Recap.
+
+### Fixed
+- Next recovers from stalled skips and ad breaks, and rapid Next taps can jump straight to the destination.
+- Pause reaches whichever player is playing.
+- The built-in engine can resume after a reconnect, and slow downloads fall back to another route.
+- Add to Playlist now confirms saves, reports failures and offers to reconnect.
+- Shuffling the playlist that is already playing keeps the current song going.
+- The wide Immersive player and its lyrics pane share one background.
+
+### Known issues
+- The playback fixes for free accounts have not yet been tested on a free account.
+- Lyrics can take several seconds to appear.
+- Holding Shuffle does nothing while a song plays from an audio-source extension or a local file.
+
+---
 
 ## v1.0.10 — Faster playback and automatic Soloist (2026-11-25)
 

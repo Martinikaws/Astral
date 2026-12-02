@@ -307,6 +307,11 @@ https://github.com/google/material-design-icons, Copyright Google LLC. Apache Li
 
 # Part 3: added by Astral
 
+## Revera — GPL-3.0
+https://github.com/caruno-git/Revera (commit `64dbca9`)
+
+Adapted in v1.0.11: Next and ad-break stall recovery, pause routing, CDN fallback, and playback ad filtering and muting. GPL-3.0; the licence text is in [LICENSE](LICENSE).
+
 ## The Squared look
 
 ### Square — GPL-3.0
