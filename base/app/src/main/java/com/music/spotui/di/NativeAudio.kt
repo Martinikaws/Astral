@@ -211,7 +211,14 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         engine?.seekTo(positionMs)
     }
 
-    override suspend fun next() { skipNextQueued() }
+    override suspend fun next() {
+        val e = engine
+        val recoveryAllowed = e != null && canRecover(e, recoveryGeneration.get())
+        dispatchNativeNext(recoveryAllowed, ::skipNextQueued) {
+            cancelSkipRecovery(paused = false)
+            ready().skipNext()
+        }
+    }
 
     override suspend fun previous() {
         cancelSkipRecovery()
@@ -713,6 +720,14 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
             }.getOrDefault(path)
         }
     }
+}
+
+internal suspend fun dispatchNativeNext(
+    recoveryAllowed: Boolean,
+    enqueue: () -> Unit,
+    skipDirectly: suspend () -> Unit,
+) {
+    if (recoveryAllowed) enqueue() else skipDirectly()
 }
 
 /** Milliseconds between a dropped engine and its restart: 1, 2, 4, 8, 16, then 30 at most. */

@@ -786,9 +786,12 @@ object SongPlayer {
         val pending = pendingTrackId
         if (pending != null) {
             // Rapid A -> B -> C picks can report B while C is pending: keep C until it shows up.
-            if (id == pending || pendingItemUri == uri || SystemClock.elapsedRealtime() > pendingUntil) {
+            // A native burst may skip past the song previewed by its first tap.
+            val nativeSkipLanded = pendingNativeSkipFrom?.let { uri.isNotEmpty() && uri != it } == true
+            if (id == pending || pendingItemUri == uri || nativeSkipLanded || SystemClock.elapsedRealtime() > pendingUntil) {
                 pendingTrackId = null
                 pendingItemUri = null
+                pendingNativeSkipFrom = null
             } else return
         }
         val wasPlaying = playing
@@ -1296,6 +1299,7 @@ object SongPlayer {
         holdMs: Long = PENDING_MS,
     ) {
         pendingSkip = 0
+        pendingNativeSkipFrom = null
         pendingItemUri = itemUri
         bufferingState.value = true
         itemUri?.let { boundState?.likeState?.value = library[it] ?: false }
@@ -2129,6 +2133,7 @@ object SongPlayer {
         if (NativeAudio.on && NativeAudio.holdsPlayback && !NativeAudio.mirrors &&
             _activeDevice.value == null && chosenRemote == null && canRecoverNativePlayback) {
             cancelBurst()
+            showSkipTarget(nativeFrom = NativeAudio.now.value?.uri ?: _nowPlaying.value.uri)
             NativeAudio.skipNextQueued()
             return
         }
@@ -2185,13 +2190,15 @@ object SongPlayer {
     private var skipShownSeq = 0
     /** The skip whose song is pending on screen; 0 when the pending song is not a skip's (a pick). */
     private var pendingSkip = 0
+    private var pendingNativeSkipFrom: String? = null
 
     /**
      * Shows the song the taps so far land on, before the page plays it: the song after the one
      * playing at the first tap, or [burstTaps] songs after it. -> the token [skipDone] is told
      * with, 0 when the target is unknown (the page's own states then show where it lands).
+     * With [nativeFrom], any reported move from that URI supersedes the preview.
      */
-    private fun showSkipTarget(): Int {
+    private fun showSkipTarget(nativeFrom: String? = null): Int {
         val token = ++skipShownSeq
         // Reported (beta.9): each fast tap showed `nowPlaying.next` — the same second song every
         // time, held as pending, so the screen stayed on it for seconds while the page went on to
@@ -2202,10 +2209,12 @@ object SongPlayer {
             pendingTrackId = null
             pendingItemUri = null
             pendingSkip = 0
+            pendingNativeSkipFrom = null
             return 0
         }
         markPending(n.spotifyTrackId, holdMs = SKIP_PENDING_MAX_MS)
         pendingSkip = token
+        pendingNativeSkipFrom = nativeFrom
         boundState?.updateSongState(n.coverUri, n.title, n.singer, true, n.id, 0, n.album)
         durationMs = n.durationMs.toLong()
         pushNotification(n, false)

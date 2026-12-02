@@ -159,36 +159,20 @@ internal class CdnItem(
     /** One range from the CDN, trying the storage-resolve URLs in order from the last good one. */
     suspend fun fetch(range: LongRange, prefetch: Boolean = false): ByteArray {
         val urls = media.cdnUrls
-        val now = System.currentTimeMillis()
-        val ordered = urls.indices.map { (urlIndex + it) % urls.size }.sortedBy { index ->
-            (hostPenalties[cdnHost(urls[index])] ?: 0L) > now
+        val first = urlIndex
+        val (preferred, coolingDown) = urls.indices.map { (first + it) % urls.size }.partition { index ->
+            (hostPenalties[cdnHost(urls[index])] ?: 0L) <= System.currentTimeMillis()
         }
         var last: Exception? = null
-        for (index in ordered) {
+        for (index in preferred + coolingDown) {
             val url = urls[index]
             val host = cdnHost(url)
             val rangeHeader = if (range.last == Long.MAX_VALUE) "bytes=${range.first}-" else "bytes=${range.first}-${range.last}"
             val t0 = System.currentTimeMillis()
             try {
-                val native = if (range.last != Long.MAX_VALUE && now >= rustCooldownUntil && RustAudioTransport.available) {
-                    try {
-                        RustAudioTransport.fetch(url, media.cdnHeaders, range)
-                            ?.takeIf { it.size.toLong() == range.last - range.first + 1 }
-                            ?: throw IOException("native CDN timed out or returned the wrong range")
-                    } catch (e: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        rustCooldownUntil = System.currentTimeMillis() + RUST_COOLDOWN_MS
-                        log("rust cdn $rangeHeader failed on $host, falling back to http")
-                        null
-                    } catch (_: UnsatisfiedLinkError) {
-                        rustCooldownUntil = System.currentTimeMillis() + RUST_COOLDOWN_MS
-                        null
-                    }
-                } else null
-                val body = native ?: fetchViaHttp(url, range, rangeHeader)
+                val body = fetchViaHttp(url, range, rangeHeader)
                 val ms = System.currentTimeMillis() - t0
-                val transport = if (native != null) "rust cdn" else "cdn"
-                log("$transport $rangeHeader -> ${body.size} B in $ms ms ($host${if (prefetch) ", preload" else ""})")
+                log("cdn $rangeHeader -> ${body.size} B in $ms ms ($host${if (prefetch) ", preload" else ""})")
                 if (ms > SLOW_HOST_MS && urls.size > 1) {
                     hostPenalties[host] = System.currentTimeMillis() + PENALTY_MS
                 } else {
@@ -239,8 +223,6 @@ internal class CdnItem(
         private const val SLOW_HOST_MS = 5_000L
         private const val PENALTY_MS = 300_000L
         private const val HTTP_TIMEOUT_MS = 8_000L
-        private const val RUST_COOLDOWN_MS = 60_000L
-        @Volatile private var rustCooldownUntil = 0L
         private val hostPenalties = ConcurrentHashMap<String, Long>()
     }
 }
