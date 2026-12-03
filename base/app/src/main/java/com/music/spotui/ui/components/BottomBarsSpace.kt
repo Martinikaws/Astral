@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.immersive.squared.LocalSquaredTabletClearance
 
 /**
  * The room a scrolling page leaves at its end, so its last rows can scroll above the mini
@@ -13,4 +14,6 @@ import androidx.compose.ui.unit.dp
  * staying under them.
  */
 @Composable
-fun bottomBarsSpace(): Dp = 160.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+fun bottomBarsSpace(): Dp =
+    LocalSquaredTabletClearance.current
+        ?: (160.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())

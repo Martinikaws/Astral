@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,7 +71,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
@@ -221,13 +221,18 @@ fun SquaredShell(
     LaunchedEffect(playback.mediaId) { clipColumns = emptyList() }
 
     val density = LocalDensity.current
-    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navigationPadding = WindowInsets.navigationBars.asPaddingValues()
+    val navBar = navigationPadding.calculateBottomPadding()
     val imeUp = WindowInsets.ime.getBottom(density) > 0
     val chromeVisible = !tabs.fullScreen && !imeUp
-    var tabletChromeHeight by remember(tabletDock, navBar, density, playback.hasItem) { mutableStateOf<Dp?>(null) }
-    val tabletClearance = if (!tabletDock) null else if (chromeVisible) {
-        (tabletChromeHeight ?: (navBar + BarHeight + 8.dp + if (playback.hasItem) 64.dp else 0.dp)) + 16.dp
-    } else navBar
+    var tabletChromeHeightPx by remember(tabletDock) { mutableIntStateOf(0) }
+    val tabletClearance = when {
+        !tabletDock -> null
+        !chromeVisible -> navBar
+        tabletChromeHeightPx > 0 -> with(density) { tabletChromeHeightPx.toDp() } + 16.dp
+        // Reserve room for the stacked dock until its first layout.
+        else -> navBar + BarHeight + 24.dp + (if (playback.hasItem) 72.dp else 0.dp)
+    }
 
     Box(modifier.fillMaxSize()) {
         // The page: recorded as the backdrop the glass bends.
@@ -300,6 +305,7 @@ fun SquaredShell(
                                         ),
                                     inline = LocalFloatingTabBarInline.current,
                                     collapseProgress = LocalFloatingTabBarCollapseProgress.current?.invoke(),
+                                    tabletDock = tabletDock,
                                     onClick = { PlayerSheet.open.value = true },
                                     onTogglePlay = model.actions.playPause,
                                     onNext = model.actions.next,
@@ -406,9 +412,9 @@ fun SquaredShell(
                             if (tabletDock) {
                                 SquaredTabletDock(
                                     modifier = Modifier.onSizeChanged { size ->
-                                        tabletChromeHeight = with(density) { size.height.toDp() }
+                                        tabletChromeHeightPx = size.height
                                     },
-                                    bottomInset = navBar,
+                                    navigationPadding = navigationPadding,
                                     player = if (playback.hasItem) {
                                         { playerModifier ->
                                             miniPlayer(playerModifier.background(GlassFilm, barShape).clip(barShape))

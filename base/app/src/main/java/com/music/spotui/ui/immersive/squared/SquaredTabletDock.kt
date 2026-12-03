@@ -2,9 +2,13 @@
 package com.music.spotui.ui.immersive.squared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -16,24 +20,42 @@ import androidx.compose.ui.unit.dp
 /** The measured tablet dock clearance, including system navigation and room to scroll past the dock. */
 internal val LocalSquaredTabletClearance = compositionLocalOf<Dp?> { null }
 
-/**
- * Uses the capped controls column from Sonar's tablet layout as the reference:
- * https://github.com/Martinikaws/Sonar/blob/3a67ca1527585eb17c6018b3ff5c14de924e0054/app/src/main/java/app/sonar/ui/adaptive/TabletChrome.kt
- * Astral keeps its three destinations in a separate pill below it, with no side rail.
- */
+private val DockGap = 8.dp
+// Allow 80 dp per destination, including room for localized labels and the tab pill's padding.
+private val MinSplitTabsWidth = 240.dp
+
 @Composable
 internal fun SquaredTabletDock(
-    bottomInset: Dp,
+    navigationPadding: PaddingValues,
     player: (@Composable (Modifier) -> Unit)?,
     tabs: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = bottomInset + 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(navigationPadding)
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
-        player?.invoke(Modifier.widthIn(max = 640.dp).fillMaxWidth())
-        tabs(Modifier.widthIn(max = 320.dp).fillMaxWidth())
+        val tabsWidth = (maxWidth - DockGap) * 0.4f
+        if (tabsWidth >= MinSplitTabsWidth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (player == null) Arrangement.Center else Arrangement.spacedBy(DockGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs(Modifier.width(tabsWidth))
+                player?.invoke(Modifier.weight(1f))
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(DockGap),
+            ) {
+                player?.invoke(Modifier.widthIn(max = 640.dp).fillMaxWidth())
+                tabs(Modifier.widthIn(max = 320.dp).fillMaxWidth())
+            }
+        }
     }
 }

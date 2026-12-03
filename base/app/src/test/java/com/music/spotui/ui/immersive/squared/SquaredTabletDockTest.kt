@@ -4,12 +4,16 @@ package com.music.spotui.ui.immersive.squared
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,30 +29,90 @@ class SquaredTabletDockTest {
 
     @Test
     @Config(qualifiers = "w800dp-h1200dp-port-xhdpi")
-    fun portraitDock() = verifyDock()
+    fun portraitDockSharesOneRow() = verifySplitDock()
 
     @Test
     @Config(qualifiers = "w1200dp-h800dp-land-xhdpi")
-    fun landscapeDock() = verifyDock()
+    fun landscapeDockSharesOneRow() = verifySplitDock()
 
-    private fun verifyDock() {
-        rule.setContent {
-            SquaredTabletDock(
-                bottomInset = 24.dp,
-                player = { Box(it.height(56.dp).testTag("player")) },
-                tabs = { Box(it.height(61.dp).testTag("tabs")) },
-                modifier = Modifier.testTag("dock"),
-            )
-        }
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-port-xhdpi")
+    fun rightToLeftDockMirrorsPanesAndRespectsNavigationInset() =
+        verifySplitDock(LayoutDirection.Rtl)
+
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp-port-xhdpi")
+    fun emptyDockCentersTheSameWidthOfTabs() {
+        setDockContent(hasPlayer = false)
+
+        val dock = rule.onNodeWithTag("dock").getUnclippedBoundsInRoot()
+        val tabs = rule.onNodeWithTag("tabs").getUnclippedBoundsInRoot()
+        rule.onNodeWithTag("player").assertDoesNotExist()
+
+        val available = dock.right - dock.left - 32.dp - 8.dp
+        assertEquals((available * 0.4f).value, (tabs.right - tabs.left).value, 1f)
+        assertEquals(((dock.left + dock.right) / 2).value, ((tabs.left + tabs.right) / 2).value, 1f)
+        assertEquals(32.dp, dock.bottom - tabs.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h1000dp-port-xhdpi")
+    fun narrowDockKeepsTheCenteredStack() {
+        setDockContent()
+
         val dock = rule.onNodeWithTag("dock").getUnclippedBoundsInRoot()
         val player = rule.onNodeWithTag("player").getUnclippedBoundsInRoot()
         val tabs = rule.onNodeWithTag("tabs").getUnclippedBoundsInRoot()
 
-        assertEquals(640.dp, (player.right - player.left))
-        assertEquals(320.dp, (tabs.right - tabs.left))
-        assertEquals((dock.left + dock.right) / 2, (player.left + player.right) / 2)
+        assertEquals(320.dp, tabs.right - tabs.left)
+        assertEquals(16.dp, player.left - dock.left)
+        assertEquals(16.dp, dock.right - player.right)
         assertEquals((dock.left + dock.right) / 2, (tabs.left + tabs.right) / 2)
         assertEquals(8.dp, tabs.top - player.bottom)
         assertEquals(32.dp, dock.bottom - tabs.bottom)
+    }
+
+    private fun verifySplitDock(direction: LayoutDirection = LayoutDirection.Ltr) {
+        val startInset = if (direction == LayoutDirection.Rtl) 24.dp else 0.dp
+        setDockContent(direction = direction, navigationPadding = PaddingValues(start = startInset, bottom = 24.dp))
+
+        val dock = rule.onNodeWithTag("dock").getUnclippedBoundsInRoot()
+        val player = rule.onNodeWithTag("player").getUnclippedBoundsInRoot()
+        val tabs = rule.onNodeWithTag("tabs").getUnclippedBoundsInRoot()
+
+        val available = dock.right - dock.left - 32.dp - 8.dp - startInset
+        assertEquals((available * 0.4f).value, (tabs.right - tabs.left).value, 1f)
+        assertEquals((available * 0.6f).value, (player.right - player.left).value, 1f)
+        assertEquals(((tabs.top + tabs.bottom) / 2).value, ((player.top + player.bottom) / 2).value, 1f)
+        assertEquals(64.dp + 32.dp, dock.bottom - dock.top)
+        assertEquals(32.dp, dock.bottom - player.bottom)
+        if (direction == LayoutDirection.Ltr) {
+            assertEquals(16.dp, tabs.left - dock.left)
+            assertEquals(16.dp, dock.right - player.right)
+            assertEquals(8.dp, player.left - tabs.right)
+        } else {
+            assertEquals(16.dp + startInset, dock.right - tabs.right)
+            assertEquals(16.dp, player.left - dock.left)
+            assertEquals(8.dp, tabs.left - player.right)
+        }
+    }
+
+    private fun setDockContent(
+        hasPlayer: Boolean = true,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        navigationPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+    ) {
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                SquaredTabletDock(
+                    navigationPadding = navigationPadding,
+                    player = if (hasPlayer) {
+                        { Box(it.height(64.dp).testTag("player")) }
+                    } else null,
+                    tabs = { Box(it.height(61.dp).testTag("tabs")) },
+                    modifier = Modifier.testTag("dock"),
+                )
+            }
+        }
     }
 }

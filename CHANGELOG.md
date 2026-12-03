@@ -7,7 +7,7 @@
 ### Fixed
 
 - A generic disabled Spotify Web Player state no longer blocks verified Premium accounts from requesting a Jam. Spotify's explicit restrictions still apply.
-- On tablets, Squared keeps the mini-player centered above compact Home, Search and Library tabs. The page leaves room to scroll past the dock in both orientations.
+- On tablets, Squared puts Home, Search and Library beside the mini player in a single row. The tabs take 40% of the dock and stay centered when there's no track. Narrow windows keep the stacked layout.
 
 ## v1.0.11 — Playback recovery, ad blocking and shuffle fixes (2026-12-02)
 

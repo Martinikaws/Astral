@@ -86,9 +86,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Their numbers: a 40dp thumbnail, 40dp controls, 12 by 8 of padding. */
 private val ArtSize = 40.dp
 private val ControlSize = 40.dp
+private val TabletControlSize = 48.dp
 
 /**
  * What is playing, as the bar's accessory.
@@ -115,15 +115,17 @@ fun FloatingMiniPlayer(
     /** Folded: the strip has room for the song and one button, nothing else. */
     inline: Boolean = false,
     collapseProgress: Float? = null,
+    tabletDock: Boolean = false,
     onClick: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
-    val fold = (collapseProgress ?: if (inline) 1f else 0f).coerceIn(0f, 1f)
+    val fold = if (tabletDock) 0f else (collapseProgress ?: if (inline) 1f else 0f).coerceIn(0f, 1f)
     val artSize = androidx.compose.ui.unit.lerp(ArtSize, 36.dp, fold)
-    val controlSize = androidx.compose.ui.unit.lerp(ControlSize, 36.dp, fold)
+    val expandedControlSize = if (tabletDock) TabletControlSize else ControlSize
+    val controlSize = androidx.compose.ui.unit.lerp(expandedControlSize, 36.dp, fold)
     val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
 
@@ -158,7 +160,7 @@ fun FloatingMiniPlayer(
             .then(glow.modifier)
             .clipToBounds()
             .then(glow.gestureModifier)
-            .pointerInput(state.hasNext, state.hasPrevious) {
+            .pointerInput(state.hasNext, state.hasPrevious, layoutDirection) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         dragStart = System.currentTimeMillis()
@@ -287,7 +289,7 @@ fun FloatingMiniPlayer(
             // button that starts the music is the one nearest the thumb.
             if (fold < 1f) {
                 IconButton(onClick = onNext, enabled = fold < 0.5f,
-                    modifier = Modifier.width(ControlSize * (1f - fold)).height(controlSize)
+                    modifier = Modifier.width(expandedControlSize * (1f - fold)).height(controlSize)
                         .graphicsLayer { alpha = 1f - fold }.clipToBounds()) {
                     Icon(
                         PhosphorIcons.Fill.SkipForward,
