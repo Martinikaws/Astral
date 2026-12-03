@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
@@ -89,6 +90,10 @@ import kotlin.math.roundToInt
 private val ArtSize = 40.dp
 private val ControlSize = 40.dp
 private val TabletControlSize = 48.dp
+private val ExpandedVerticalPadding = 8.dp
+
+internal fun Density.tabletMiniPlayerHeightPx(): Int =
+    TabletControlSize.roundToPx() + 2 * ExpandedVerticalPadding.roundToPx()
 
 /**
  * What is playing, as the bar's accessory.
@@ -185,7 +190,11 @@ fun FloatingMiniPlayer(
                         // Mean velocity over the gesture, px/ms: a short fast
                         // throw should not have to cross the whole distance.
                         val velocity = if (ms > 0) dragged / ms else 0f
-                        val threshold = size.width * 0.28f
+                        // Keep the longest swipe at the stacked tablet player's limit.
+                        val swipeWidth = if (tabletDock) {
+                            minOf(size.width.toFloat(), StackedTabletPlayerMaxWidth.toPx())
+                        } else size.width.toFloat()
+                        val threshold = swipeWidth * 0.28f
                         val far = abs(offsetX.value)
                         if (far > threshold || (velocity > 0.55f && far > threshold * 0.25f)) {
                             if (offsetX.value > 0 && state.hasPrevious) onPrevious()
@@ -208,8 +217,9 @@ fun FloatingMiniPlayer(
                 )
                 .padding(
                     horizontal = androidx.compose.ui.unit.lerp(12.dp, 10.dp, fold),
-                    vertical = androidx.compose.ui.unit.lerp(8.dp, 6.dp, fold),
-                ),
+                    vertical = androidx.compose.ui.unit.lerp(ExpandedVerticalPadding, 6.dp, fold),
+                )
+                .then(if (tabletDock) Modifier.height(TabletControlSize) else Modifier),
         ) {
             if (djSpeaking) {
                 DjVoice(

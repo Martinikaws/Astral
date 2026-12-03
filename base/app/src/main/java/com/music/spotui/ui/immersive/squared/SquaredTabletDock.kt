@@ -14,15 +14,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.immersive.squared.player.tabletMiniPlayerHeightPx
 
-/** The measured tablet dock clearance, including system navigation and room to scroll past the dock. */
+/** Tablet dock clearance, including system navigation and room to scroll past the dock. */
 internal val LocalSquaredTabletClearance = compositionLocalOf<Dp?> { null }
 
 private val DockGap = 8.dp
+private val DockMargin = 16.dp
 // Allow 80 dp per destination, including room for localized labels and the tab pill's padding.
 private val MinSplitTabsWidth = 240.dp
+internal val StackedTabletPlayerMaxWidth = 640.dp
+
+private fun splitTabsWidth(availableWidth: Dp): Dp = (availableWidth - DockGap) * 0.4f
+
+internal fun Density.tabletDockClearance(
+    windowWidthPx: Int,
+    layoutDirection: LayoutDirection,
+    navigationPadding: PaddingValues,
+    tabsHeight: Dp,
+    hasPlayer: Boolean,
+): Dp {
+    // Match the dock's padding rounding so both use the same split cutoff.
+    val availableWidth = (windowWidthPx - 2 * DockMargin.roundToPx() -
+        navigationPadding.calculateLeftPadding(layoutDirection).roundToPx() -
+        navigationPadding.calculateRightPadding(layoutDirection).roundToPx()).coerceAtLeast(0).toDp()
+    val tabsHeightPx = tabsHeight.roundToPx()
+    val playerHeightPx = tabletMiniPlayerHeightPx()
+    val contentHeightPx = when {
+        !hasPlayer -> tabsHeightPx
+        splitTabsWidth(availableWidth) >= MinSplitTabsWidth -> maxOf(tabsHeightPx, playerHeightPx)
+        else -> tabsHeightPx + DockGap.roundToPx() + playerHeightPx
+    }
+    val bottomPaddingPx = navigationPadding.calculateBottomPadding().roundToPx() + DockGap.roundToPx()
+    return (contentHeightPx + bottomPaddingPx).toDp() + 16.dp
+}
 
 @Composable
 internal fun SquaredTabletDock(
@@ -35,9 +64,9 @@ internal fun SquaredTabletDock(
         modifier = modifier
             .fillMaxWidth()
             .padding(navigationPadding)
-            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            .padding(start = DockMargin, end = DockMargin, bottom = DockGap),
     ) {
-        val tabsWidth = (maxWidth - DockGap) * 0.4f
+        val tabsWidth = splitTabsWidth(maxWidth)
         if (tabsWidth >= MinSplitTabsWidth) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -53,7 +82,7 @@ internal fun SquaredTabletDock(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(DockGap),
             ) {
-                player?.invoke(Modifier.widthIn(max = 640.dp).fillMaxWidth())
+                player?.invoke(Modifier.widthIn(max = StackedTabletPlayerMaxWidth).fillMaxWidth())
                 tabs(Modifier.widthIn(max = 320.dp).fillMaxWidth())
             }
         }

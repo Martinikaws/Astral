@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -52,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,10 +65,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -225,16 +225,20 @@ fun SquaredShell(
     val navBar = navigationPadding.calculateBottomPadding()
     val imeUp = WindowInsets.ime.getBottom(density) > 0
     val chromeVisible = !tabs.fullScreen && !imeUp
-    var tabletChromeHeightPx by remember(tabletDock) { mutableIntStateOf(0) }
-    val tabletClearance = when {
-        !tabletDock -> null
-        !chromeVisible -> navBar
-        tabletChromeHeightPx > 0 -> with(density) { tabletChromeHeightPx.toDp() } + 16.dp
-        // Reserve room for the stacked dock until its first layout.
-        else -> navBar + BarHeight + 24.dp + (if (playback.hasItem) 72.dp else 0.dp)
-    }
 
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Use the current dock constraints before the page lays out.
+        val tabletClearance = when {
+            !tabletDock -> null
+            !chromeVisible -> navBar
+            else -> density.tabletDockClearance(
+                windowWidthPx = constraints.maxWidth,
+                layoutDirection = LocalLayoutDirection.current,
+                navigationPadding = navigationPadding,
+                tabsHeight = BarHeight,
+                hasPlayer = playback.hasItem,
+            )
+        }
         // The page: recorded as the backdrop the glass bends.
         // In-page glass must not sample the layer it is drawn into (that recurses on the render
         // thread), so the page gets an empty backdrop: its glass degrades to tinted glass.
@@ -411,9 +415,6 @@ fun SquaredShell(
                         CappedFontScale {
                             if (tabletDock) {
                                 SquaredTabletDock(
-                                    modifier = Modifier.onSizeChanged { size ->
-                                        tabletChromeHeightPx = size.height
-                                    },
                                     navigationPadding = navigationPadding,
                                     player = if (playback.hasItem) {
                                         { playerModifier ->

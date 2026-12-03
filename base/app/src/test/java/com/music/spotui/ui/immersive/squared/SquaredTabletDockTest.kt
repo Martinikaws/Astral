@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -53,6 +55,7 @@ class SquaredTabletDockTest {
         assertEquals((available * 0.4f).value, (tabs.right - tabs.left).value, 1f)
         assertEquals(((dock.left + dock.right) / 2).value, ((tabs.left + tabs.right) / 2).value, 1f)
         assertEquals(32.dp, dock.bottom - tabs.bottom)
+        assertClearanceMatchesDock(dock, hasPlayer = false)
     }
 
     @Test
@@ -70,6 +73,7 @@ class SquaredTabletDockTest {
         assertEquals((dock.left + dock.right) / 2, (tabs.left + tabs.right) / 2)
         assertEquals(8.dp, tabs.top - player.bottom)
         assertEquals(32.dp, dock.bottom - tabs.bottom)
+        assertClearanceMatchesDock(dock)
     }
 
     private fun verifySplitDock(direction: LayoutDirection = LayoutDirection.Ltr) {
@@ -86,6 +90,7 @@ class SquaredTabletDockTest {
         assertEquals(((tabs.top + tabs.bottom) / 2).value, ((player.top + player.bottom) / 2).value, 1f)
         assertEquals(64.dp + 32.dp, dock.bottom - dock.top)
         assertEquals(32.dp, dock.bottom - player.bottom)
+        assertClearanceMatchesDock(dock, direction = direction, startInset = startInset)
         if (direction == LayoutDirection.Ltr) {
             assertEquals(16.dp, tabs.left - dock.left)
             assertEquals(16.dp, dock.right - player.right)
@@ -95,6 +100,24 @@ class SquaredTabletDockTest {
             assertEquals(16.dp, player.left - dock.left)
             assertEquals(8.dp, tabs.left - player.right)
         }
+    }
+
+    private fun assertClearanceMatchesDock(
+        dock: DpRect,
+        hasPlayer: Boolean = true,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        startInset: Dp = 0.dp,
+    ) {
+        val clearance = with(rule.density) {
+            tabletDockClearance(
+                windowWidthPx = (dock.right - dock.left).roundToPx(),
+                layoutDirection = direction,
+                navigationPadding = PaddingValues(start = startInset, bottom = 24.dp),
+                tabsHeight = 61.dp,
+                hasPlayer = hasPlayer,
+            )
+        }
+        assertEquals((dock.bottom - dock.top + 16.dp).value, clearance.value, 0.01f)
     }
 
     private fun setDockContent(
