@@ -280,7 +280,7 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     <div class="pick" id="railLooks" role="group" aria-label="Look"></div>
     <details class="tools"><summary>Commercial tools</summary>
       <label>Audio file <input id="fAudio" type="file" accept="audio/*" aria-label="Audio file"></label>
-      <label>Word timings (JSON) <input id="fLyr" type="file" accept="application/json,.json" aria-label="Word timings JSON"></label>
+      <label>Lyrics (.lrc or timings .json) <input id="fLyr" type="file" accept=".lrc,.json,application/json,text/plain" aria-label="Lyrics file"></label>
       <label>BPM <input id="nBpm" type="number" min="40" max="220" step="0.01" value="120"> First beat (s) <input id="nBeat" type="number" min="0" step="0.001" value="0"></label>
       <label><input id="cLabel" type="checkbox"> Show look name on screen</label>
       <p id="toolMsg">Load a cleared track and its word timings, then press play in the app. Timings: {"lines":[{"duet":false,"words":[{"w":"Hello","t":12.34}]}]}, where t is each word's onset in seconds.</p>
@@ -743,9 +743,33 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     L.forEach(function (l, i) { if (!l.words || !l.words.length) throw new Error('Line ' + (i + 1) + ' has no words.'); l.words.forEach(function (w) { if (typeof w.w !== 'string' || typeof w.t !== 'number') throw new Error('Line ' + (i + 1) + ': each word needs w (text) and t (seconds).'); }); });
     return L;
   }
+  /* LRC import: reads the same stamps as the app's parser. Word stamps <mm:ss.xx> are used when present; plain line stamps get their words spread across the line (an estimate). */
+  function parseLrc(txt) {
+    var st = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g, ws = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g, off = 0, om = /\[offset:\s*([+-]?\d+)\s*\]/i.exec(txt); if (om) off = parseInt(om[1], 10) / 1000;
+    function sec(m, a, b, c) { return (+a) * 60 + (+b) + (c ? (+c) / Math.pow(10, c.length) : 0) - off; }
+    var raw = [];
+    txt.replace(/^\uFEFF/, '').split(/\r?\n/).forEach(function (ln) {
+      var m, stamps = [], last = 0; st.lastIndex = 0;
+      while ((m = st.exec(ln)) && m.index === last) { stamps.push(sec(m, m[1], m[2], m[3])); last = st.lastIndex; }
+      if (!stamps.length) return;
+      var rest = ln.slice(last), words = [], parts = rest.split(/(<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>)/), tcur = null;
+      parts.forEach(function (pt) { var w = /^<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>$/.exec(pt); if (w) tcur = sec(w, w[1], w[2], w[3]); else if (pt.trim() && tcur !== null) words.push({ w: pt.trim(), t: tcur }); });
+      stamps.forEach(function (t) { raw.push({ t: t, text: rest.replace(ws, '').replace(/\s+/g, ' ').trim(), words: words.length ? words : null }); });
+    });
+    raw.sort(function (a, b) { return a.t - b.t; });
+    var out = [];
+    raw.forEach(function (r, i) {
+      if (!r.text) return;
+      var next = raw[i + 1] ? raw[i + 1].t : r.t + 4, toks = r.text.split(' '), W;
+      if (r.words) W = r.words; else { var span = Math.min(Math.max(.5, next - r.t - .15), Math.max(1.2, toks.length * .45)); W = toks.map(function (w, k) { return { w: w, t: r.t + k * span / toks.length }; }); }
+      out.push({ duet: false, words: W });
+    });
+    if (!out.length) throw new Error('No timed lines found.');
+    return out;
+  }
   $('#fLyr').addEventListener('change', function () {
     var f = this.files[0]; if (!f) return; var r = new FileReader();
-    r.onload = function () { try { S.custom = parseTimings(r.result); load(); msg('Word timings loaded: ' + S.custom.length + ' lines. They apply to every track.'); } catch (e) { msg('Could not read timings: ' + e.message); } };
+    r.onload = function () { try { var isLrc = /\.lrc$/i.test(f.name); S.custom = isLrc ? parseLrc(r.result) : parseTimings(r.result); load(); msg((isLrc ? 'LRC loaded: ' : 'Word timings loaded: ') + S.custom.length + ' lines. They apply to every track.' + (isLrc && !/<\d{1,3}:\d{1,2}/.test(r.result) ? ' This LRC has line times only, so word times inside each line are estimated.' : '')); } catch (e) { msg('Could not read timings: ' + e.message); } };
     r.readAsText(f);
   });
   $('#nBpm').addEventListener('input', function () { var v = parseFloat(this.value); if (v > 0) S.bpm = v; });
@@ -785,6 +809,7 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     play: function (pi, ti) { start(pi || 0, ti || 0, true); }, pause: function () { setPlaying(false); },
     glass: glass, seekBy: seekBy, cycleLook: cycleLook,
     label: function (on) { $('#lookname').classList.toggle('on', !!on); },
+    loadLrc: function (txt) { S.custom = parseLrc(txt); load(); },
     loadTimings: function (obj) { S.custom = parseTimings(JSON.stringify(obj)); load(); },
     loadAudio: useAudio, setBeat: function (bpm, first) { S.bpm = bpm; S.beat0 = first || 0; },
     seek: function (s) { S.t = s; if (AU) AU.currentTime = s; lastCur = -9; render(); }, state: S
