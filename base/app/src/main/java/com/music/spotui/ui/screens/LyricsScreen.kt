@@ -1095,7 +1095,7 @@ fun LyricsScreen(
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.stopSelecting() }
     DisposableEffect(Unit) { onDispose { vm.stopSelecting() } }
     val lang = com.music.spotui.ui.components.readerLanguage()
-    val trackId = SongPlayer.nowPlaying.value.uri.substringAfterLast(':')
+    val trackId = SongPlayer.nowPlaying.value.uri.takeUnless { SongPlayer.isYouTube }.orEmpty().substringAfterLast(':')
     val meaning = com.music.spotui.data.api.GeniusMeaning.currentFor(trackId)
     var meaningOpen by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf<Int?>(null) }

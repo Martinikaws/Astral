@@ -338,7 +338,11 @@ object ExtensionAudio {
 
     /** The local player's item for [s]: its file when downloaded, else asked to the extensions when it plays. */
     fun localTrack(s: SongsModel): LocalTrack =
-        OfflineStore.tracks[s.spotifyTrackId]?.takeIf { OfflineStore.isDownloaded(s.spotifyTrackId) }?.let(OfflineStore::toLocalTrack) ?: LocalTrack(
+        OfflineStore.tracks[s.spotifyTrackId]?.takeIf { OfflineStore.isDownloaded(s.spotifyTrackId) }?.let(OfflineStore::toLocalTrack)
+            ?: streamTrack(s)
+
+    internal fun streamTrack(s: SongsModel): LocalTrack =
+        LocalTrack(
             id = OfflineStore.localIdOf(s.spotifyTrackId), uri = uri(s), title = s.title, artist = s.singer,
             album = s.album, durationMs = s.durationMs.toLong(), artUri = Uri.parse(s.coverUri),
             speech = com.music.spotui.data.offline.episodeKeyOf(s) != null || s.url.startsWith("spotify:episode:"),

@@ -417,7 +417,7 @@ private fun LazyListScope.recentSearches(
     items(recents.size, key = { "recent:${recents[it].type}:${recents[it].key}" }) { i ->
         val item = recents[i]
         val badgeLabel = when (item.type) {
-            "song" -> stringResource(R.string.assisted_curation_search_song)
+            "song" -> if (item.songUrl.startsWith("youtube:", ignoreCase = true)) "YouTube" else stringResource(R.string.assisted_curation_search_song)
             "artist" -> stringResource(R.string.artist_subtitle)
             "album" -> stringResource(R.string.album)
             "show" -> stringResource(R.string.album_type_podcast)

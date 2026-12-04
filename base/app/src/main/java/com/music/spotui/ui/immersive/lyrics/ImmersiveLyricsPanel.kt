@@ -715,7 +715,7 @@ private fun LyricsList(
     // Genius's notes on the lines, read in the background when the song started (App.kt) and kept
     // by track id. A line it explains sits on a soft pill with a small quote mark after its last
     // word; the mark opens the note, and so does a long press anywhere on the line. Tap still seeks.
-    val trackId = SongPlayer.nowPlaying.value.uri.substringAfterLast(':')
+    val trackId = SongPlayer.nowPlaying.value.uri.takeUnless { SongPlayer.isYouTube }.orEmpty().substringAfterLast(':')
     val genTitle = Graph.currentSongState.title.value
     val genArtist = Graph.currentSongState.singer.value
     val genLang = com.music.spotui.ui.components.readerLanguage()

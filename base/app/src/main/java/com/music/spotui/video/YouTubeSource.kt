@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.Locale
 import org.json.JSONObject
@@ -174,10 +175,14 @@ object YouTubeSource {
             }
         }.orEmpty()
 
-    /** A progressive audio stream, shared with the playback preloader. */
-    fun audioStream(info: StreamInfo): AudioStream? =
+    /** Keep the same rendition when a player reopens at a byte offset. */
+    internal fun audioStream(info: StreamInfo, previous: AudioStream?): AudioStream? =
         info.audioStreams
-            .filter { it.isUrl && it.content.startsWith("https://") && (it.format == MediaFormat.M4A || it.format == MediaFormat.WEBMA_OPUS) }
+            .filter {
+                it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.content.startsWith("https://") &&
+                    (it.format == MediaFormat.M4A || it.format == MediaFormat.WEBMA_OPUS) &&
+                    (previous == null || it.itag == previous.itag && it.audioTrackId == previous.audioTrackId)
+            }
             .minWithOrNull(compareBy(
                 { if (it.format == MediaFormat.M4A) 0 else 1 },
                 { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE },

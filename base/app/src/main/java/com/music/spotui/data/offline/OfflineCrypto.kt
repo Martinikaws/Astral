@@ -331,7 +331,7 @@ object OfflineCrypto {
         override fun close() {
             head = null
             transformed?.close(); transformed = null
-            if (usingOther) { usingOther = false; active.close(); return }
+            if (usingOther) { usingOther = false; uri = null; active.close(); return }
             if (dash != null) { dash = null; if (uri != null) { uri = null; transferEnded() }; return }
             raf?.close(); raf = null; cipher = null
             if (uri != null) { uri = null; transferEnded() }

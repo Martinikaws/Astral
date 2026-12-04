@@ -12,6 +12,7 @@ import com.music.spotui.data.DataSaver
 import com.music.spotui.data.entity.PlaybackRoute
 import com.music.spotui.extensions.NoAudioException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.schabi.newpipe.extractor.stream.AudioStream
 import java.io.IOException
 
 /** Reopens the selected video by id on the Media3 loading thread, including after a seek. */
@@ -20,6 +21,8 @@ internal class YouTubeAudioDataSource : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var active: DataSource? = null
     private var mediaUri: Uri? = null
+    private var selected: AudioStream? = null
+    private var selectedUri: Uri? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
         listeners += transferListener
@@ -30,27 +33,39 @@ internal class YouTubeAudioDataSource : DataSource {
         DataSaver.check()
         val route = PlaybackRoute.from(dataSpec.uri.toString()) as? PlaybackRoute.YouTube
             ?: throw NoAudioException("Invalid YouTube video")
+        if (selectedUri != dataSpec.uri) {
+            selected = null
+            selectedUri = dataSpec.uri
+        }
         mediaUri = dataSpec.uri
-        try {
-            return openStream(dataSpec, route, fresh = false)
-        } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode !in setOf(401, 403, 404, 410)) throw e
+        return try {
+            openStream(dataSpec, resolve(route, fresh = false))
+        } catch (e: IOException) {
+            val expired = e is HttpDataSource.InvalidResponseCodeException && e.responseCode in setOf(401, 403, 404, 410)
+            if (!expired && e !is ExpiredStream) throw e
             active?.close()
             active = null
-            return openStream(dataSpec, route, fresh = true)
+            openStream(dataSpec, resolve(route, fresh = true))
         }
     }
 
-    private fun openStream(spec: DataSpec, route: PlaybackRoute.YouTube, fresh: Boolean): Long {
-        val stream = try {
-            YouTubeSource.audioStream(YouTubeSource.info(route.watchUrl, fresh))
+    private class ExpiredStream : IOException("YouTube audio URL expired")
+
+    private fun resolve(route: PlaybackRoute.YouTube, fresh: Boolean): AudioStream {
+        return try {
+            YouTubeSource.audioStream(YouTubeSource.info(route.watchUrl, fresh), selected)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             throw java.io.InterruptedIOException("YouTube resolution interrupted").apply { initCause(e) }
         } catch (e: Exception) {
             throw NoAudioException("YouTube audio unavailable", e)
         } ?: throw NoAudioException("YouTube audio unavailable")
+    }
+
+    private fun openStream(spec: DataSpec, stream: AudioStream): Long {
         val url = stream.content.toHttpUrlOrNull() ?: throw NoAudioException("Invalid YouTube audio URL")
+        if (url.queryParameter("expire")?.toLongOrNull()?.let { it <= System.currentTimeMillis() / 1_000 } == true)
+            throw ExpiredStream()
         val total = url.queryParameter("clen")?.toLongOrNull()?.takeIf { it > 0L }
         if (total != null && spec.position > total) throw IOException("Position past the end of the audio")
         if (total != null && spec.position == total) return 0L
@@ -71,7 +86,7 @@ internal class YouTubeAudioDataSource : DataSource {
             .createDataSource()
         listeners.forEach(http::addTransferListener)
         active = http
-        return http.open(request)
+        return http.open(request).also { selected = stream }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
