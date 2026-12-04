@@ -11,7 +11,7 @@
 ### Fixed
 
 - Squared’s wide tablet dock gives 40% of the row to Home, Search and Library and 60% to the mini player. The tabs stay centered when nothing is playing. Narrow windows keep the stacked layout.
-- Verified Spotify Premium accounts can request a Jam when the Web Player reports a generic disabled state. Spotify’s explicit restrictions still apply.
+- Starting a Jam no longer stops at “Spotify isn’t allowing this account” for accounts that are not known to be free. If the Web Player refuses, Astral asks Spotify directly, and Spotify’s answer decides.
 
 ## v1.0.12 — Jam and tablet layout (2026-12-02)
 
