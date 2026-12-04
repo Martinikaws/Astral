@@ -545,11 +545,11 @@ class SpotifyDevices(private val bridge: Bridge, private val http: SpotifyHttp? 
     }
 }
 
-/** A generic disabled Web Player state is not a plan denial for a verified Premium account. */
+/** The Web Player's "no" counts only for an account known to be free: Premium accounts were told
+ *  RESTRICTED or DISABLED and could still start a Jam elsewhere. Spotify's own answer decides. */
 internal fun jamAvailability(status: String?, premium: Boolean?): JamAvailability = when (status) {
     "ENABLED", "AVAILABLE" -> JamAvailability.AVAILABLE
-    "RESTRICTED" -> JamAvailability.RESTRICTED
-    "DISABLED" -> if (premium == true) JamAvailability.UNKNOWN else JamAvailability.RESTRICTED
+    "RESTRICTED", "DISABLED" -> if (premium == false) JamAvailability.RESTRICTED else JamAvailability.UNKNOWN
     else -> JamAvailability.UNKNOWN
 }
 
@@ -559,10 +559,12 @@ class SpotifyJam(private val bridge: Bridge, private val http: SpotifyHttp) : Ja
     private val _session = MutableStateFlow<JamSession?>(null)
     override val session: StateFlow<JamSession?> = _session
 
-    override suspend fun availability(): JamAvailability = jamAvailability(
-        (bridge.service("SocialConnectAPI", "getEnabled") as? JsonPrimitive)?.content,
-        AccountPlan.premium.value,
-    )
+    override suspend fun availability(): JamAvailability {
+        val status = (bridge.service("SocialConnectAPI", "getEnabled") as? JsonPrimitive)?.content
+        val premium = AccountPlan.premium.value
+        bridge.logger?.invoke("jam: web player says $status, premium=$premium")
+        return jamAvailability(status, premium)
+    }
 
     private fun parse(s: JsonElement?): JamSession? {
         val id = s.str("session_id") ?: s.str("sessionId") ?: return null
@@ -602,7 +604,13 @@ class SpotifyJam(private val bridge: Bridge, private val http: SpotifyHttp) : Ja
         if (availability() == JamAvailability.RESTRICTED) throw UnsupportedOperationException("Jam is restricted on this account")
         // GET social-connect/v2/sessions/current_or_new?activate=true, as the official apps. Its answer is
         // the short form (no members, no owner flag): the session is read again in full.
-        val created = parse(bridge.service("SocialConnectAPI", "createSession")) ?: throw GqlException("jam", "no session")
+        // The page's service gives up on an account it thinks restricted: then ask Spotify directly.
+        val created = runCatching { parse(bridge.service("SocialConnectAPI", "createSession")) }.getOrNull() ?: run {
+            val (code, body) = http.send("GET", "$SOCIAL/v2/sessions/current_or_new?activate=true")
+            bridge.logger?.invoke("jam: start -> HTTP $code ${if (code in 200..299) "" else body.take(300)}")
+            (if (code in 200..299) parse(runCatching { Json.parseToJsonElement(body) }.getOrNull()) else null)
+                ?: throw GqlException("jam", "start failed: HTTP $code")
+        }
         runCatching { refresh() }
         return _session.value ?: created.copy(isHost = true).also { _session.value = it }
     }

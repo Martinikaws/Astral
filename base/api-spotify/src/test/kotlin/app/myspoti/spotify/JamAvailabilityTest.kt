@@ -5,15 +5,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class JamAvailabilityTest {
-    @Test fun `a verified Premium account can ask Spotify to create a Jam when the player is disabled`() {
-        assertEquals(JamAvailability.UNKNOWN, jamAvailability("DISABLED", true))
-        assertEquals(JamAvailability.RESTRICTED, jamAvailability("DISABLED", false))
-        assertEquals(JamAvailability.RESTRICTED, jamAvailability("DISABLED", null))
-    }
-
-    @Test fun `an explicit Spotify restriction is never overridden`() {
-        for (premium in listOf(true, false, null)) {
-            assertEquals(JamAvailability.RESTRICTED, jamAvailability("RESTRICTED", premium))
+    @Test fun `the web player's no blocks only an account known to be free`() {
+        for (status in listOf("DISABLED", "RESTRICTED")) {
+            assertEquals(JamAvailability.UNKNOWN, jamAvailability(status, true))
+            assertEquals(JamAvailability.UNKNOWN, jamAvailability(status, null))
+            assertEquals(JamAvailability.RESTRICTED, jamAvailability(status, false))
         }
     }
 
