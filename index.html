@@ -268,6 +268,10 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
   .phone { height: calc(100vh - 20px); min-height: 0; aspect-ratio: auto; padding: 6px; border-radius: 36px; }
   .app { border-radius: 30px; }
 }
+/* The recording's phone status bar (100 of 2400 px) is cut off the top. */
+#promoBox { width: min(380px, calc(100vw - 32px), calc((100vh - 40px) * 1080 / 2300)); aspect-ratio: 1080 / 2300; justify-self: center; overflow: hidden; border-radius: 28px; background: #000; }
+#promo { display: block; width: 100%; margin-top: -9.26%; }
+[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 
@@ -293,8 +297,10 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     </details>
     <a class="btn primary" href="https://github.com/Martinikaws/Astral/releases/latest" rel="noopener" target="_blank">Download for Android</a>
     <p class="small">On the download page, pick the file ending in <b>ARMv8.apk</b> for most phones and tablets, <b>universal.apk</b> if that will not install, or <b>TV.apk</b> for Android TV. Android 10 or newer.</p>
-    <p class="small">Unofficial project, not affiliated with or endorsed by Spotify, Google or Apple. Spotify is a trademark of Spotify AB. All songs, artists and playlists here are fictional demo content. Free software under GPL-3.0.</p>
+    <p class="small">Unofficial project, not affiliated with or endorsed by Spotify, Google or Apple. Spotify is a trademark of Spotify AB. The video shows the real app; the song, artwork and lyrics belong to their owners. Free software under GPL-3.0.</p>
   </div>
+
+  <div id="promoBox" hidden><video id="promo" src="video/player.mp4" muted playsinline preload="auto" tabindex="0" title="Tap to pause or play" aria-label="Astral running on a phone: playing a song, then its synced lyrics"></video></div>
 
   <div class="phone">
     <div class="app" id="app" data-look="starry_night" data-stars="on">
@@ -821,5 +827,23 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     loadAudio: useAudio, setBeat: function (bpm, first) { S.bpm = bpm; S.beat0 = first || 0; },
     seek: function (s) { S.t = s; if (AU) AU.currentTime = s; lastCur = -9; render(); }, state: S
   };
+})();
+</script>
+<script>
+/* The app recordings replace the mock preview, playing one after the other in a loop; if they fail to load, the preview stays. */
+(function () {
+  var v = document.getElementById('promo'), clips = ['video/player.mp4', 'video/lyrics.mp4'], i = 0;
+  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  v.addEventListener('loadedmetadata', function () {
+    document.getElementById('promoBox').hidden = false;
+    document.querySelectorAll('.phone, #railLooks, .eyebrow, .lede').forEach(function (e) { e.hidden = true; });
+    if (!still) v.play().catch(function () {});
+  });
+  var toggle = function () { if (v.paused) v.play(); else v.pause(); };
+  v.addEventListener('click', toggle);
+  v.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
+  if (still) v.controls = true;
+  v.addEventListener('ended', function () { i = (i + 1) % clips.length; v.src = clips[i]; });
+  v.load();
 })();
 </script>
