@@ -2,6 +2,17 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## v1.1.2
+
+### New
+
+- Search shows YouTube Music songs and YouTube uploads alongside Spotify results. Matching recordings appear once, and YouTube results are labelled. Play them without a YouTube account and queue them with Spotify tracks. The **YouTube in search** setting is on by default.
+
+### Fixed
+
+- Squared’s wide tablet dock gives 40% of the row to Home, Search and Library and 60% to the mini player. The tabs stay centered when nothing is playing. Narrow windows keep the stacked layout.
+- Verified Spotify Premium accounts can request a Jam when the Web Player reports a generic disabled state. Spotify’s explicit restrictions still apply.
+
 ## v1.0.12 — Jam and tablet layout (2026-12-02)
 
 ### Fixed

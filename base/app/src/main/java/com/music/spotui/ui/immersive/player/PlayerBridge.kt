@@ -140,7 +140,7 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
     val buffering = SongPlayer.isBuffering
     val adPlaying = SongPlayer.adPlaying
     val episode = SongPlayer.isEpisode
-    val device = SongPlayer.activeDevice.value?.name
+    val device = if (SongPlayer.isYouTube) null else SongPlayer.activeDevice.value?.name
 
     // The length is plain data in the engine, not Compose state: asked briefly until a positive
     // duration arrives for the active track, then stopped rather than polling every 1.5s forever.
@@ -166,9 +166,10 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
     val outgoing = blend?.takeIf { it.outgoingWords }
     val mixCue = com.music.spotui.ui.components.rememberMixCue()
     val mixPulse = com.music.spotui.ui.components.rememberMixPulse(mixCue)
+    val song = if (title.isBlank()) null else nowPlayingSong(vm)
     val state = ImmersivePlayerState(
         title = outgoing?.song?.title ?: title,
-        artist = outgoing?.song?.artist ?: singer,
+        artist = outgoing?.song?.artist ?: song?.artistWithSource ?: singer,
         trackId = com.music.spotui.ui.viewmodel.confirmedTrackIdForDisplay(np.uri, songId),
         album = album,
         coverUrl = app.myspoti.host.android.Covers.large(cover),
@@ -186,7 +187,7 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
         adPlaying = adPlaying,
         contextName = np.contextName.ifBlank { SongPlayer.knownContextName(np.contextUri) }.ifBlank { album },
         deviceName = device,
-        song = if (title.isBlank()) null else nowPlayingSong(vm),
+        song = song,
         blend = blend,
         mixCue = mixCue,
         mixPulse = mixPulse,
@@ -219,15 +220,17 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
             toggleSmartShuffle = { SmartShuffle.toggleForPlayer(context) },
             cycleRepeat = { SongPlayer.cycleRepeat() },
             toggleLike = {
-                val on = !vm.likeState.value
-                vm.updateLikeState(on)
-                if (on) Toast.makeText(context, context.getString(R.string.immersive_player_added_to_liked), Toast.LENGTH_SHORT).show()
+                if (SongPlayer.canLike) {
+                    val on = !vm.likeState.value
+                    vm.updateLikeState(on)
+                    if (on) Toast.makeText(context, context.getString(R.string.immersive_player_added_to_liked), Toast.LENGTH_SHORT).show()
+                }
             },
             openAlbum = {
                 com.music.spotui.ui.screens.openNowPlayingAlbum(vm, vm.currentSongSinger.value, smartScope) { navController.navigate(it) }
             },
             openArtist = {
-                vm.goToArtist(SongPlayer.currentTrackId, vm.currentSongSinger.value) { route -> navController.navigate(route) }
+                if (!SongPlayer.isYouTube) vm.goToArtist(SongPlayer.currentTrackId, vm.currentSongSinger.value) { route -> navController.navigate(route) }
             },
             openArtistRef = { a -> navController.navigate(com.music.spotui.ui.components.ArtistChooser.routeOf(a)) },
             close = { PlayerSheet.close() },

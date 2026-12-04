@@ -240,7 +240,10 @@ object LocalPlayer {
             // A station's server that closes the stream: a drop like any other, never "the end".
             val station = current()?.takeIf { it.isRadio }
             if (state == Player.STATE_ENDED && station != null) { reconnectRadio(p, station); return }
-            if (state == Player.STATE_ENDED && !playAgain(p)) atEnd(p)
+            if (state == Player.STATE_ENDED) {
+                if (managedQueue) current()?.let { SongPlayer.onMixedLocalFinished(it, failed = false) }
+                else if (!playAgain(p)) atEnd(p)
+            }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             log("playWhenReady $playWhenReady (${PLAY_WHEN_READY_REASONS.getOrElse(reason - 1) { "reason $reason" }})")
@@ -299,6 +302,10 @@ object LocalPlayer {
             val station = current()?.takeIf { it.isRadio }
             if (station != null) { radioError(p, station, error); return }
             val item = p.currentMediaItem?.localConfiguration?.uri ?: return
+            if (managedQueue) {
+                current()?.let { SongPlayer.onMixedLocalFinished(it, failed = true) }
+                return
+            }
             if (item.scheme == com.music.spotui.extensions.ExtensionAudio.SCHEME) com.music.spotui.extensions.Extensions.noteAttempt(item.lastPathSegment) { it.copy(error = "${error.errorCodeName}: ${error.cause ?: error.message.orEmpty()}") }
             // A file that is gone (a download deleted while the queue played) or a corrupt cached file: never left stopped on it.
             if (item.scheme != com.music.spotui.extensions.ExtensionAudio.SCHEME) {
@@ -523,18 +530,22 @@ object LocalPlayer {
 
     /** The most a song's start read ahead is kept (less when its address expires sooner). */
     private const val HEAD_KEEP_MS = 10 * 60_000L
+    private var managedQueue = false
 
     /**
      * [startMs]: where the song at [index] starts (a resume). [continues]: the extensions play the
      * queue, it goes on after its last song as Spotify's does (see continueIfLast). [paused]: the song
      * is put there paused (another source picked for it while it was paused), the user's play starts it.
+     * [managed]: SongPlayer owns the queue and the transitions between its playback routes.
      */
-    fun play(list: List<LocalTrack>, index: Int, shuffle: Boolean = false, context: String? = null, contextUri: String = "", startMs: Long = 0L, continues: Boolean = false, paused: Boolean = false) {
+    fun play(list: List<LocalTrack>, index: Int, shuffle: Boolean = false, context: String? = null, contextUri: String = "", startMs: Long = 0L, continues: Boolean = false, paused: Boolean = false, managed: Boolean = false) {
         if (list.isEmpty()) return
+        if (!managed) SongPlayer.leaveMixedQueue()
+        managedQueue = managed
         // Another song picked: repeat once was for the song left.
         val shown = SongPlayer.nowPlaying.value.uri.substringAfterLast(':')
         val picked = list.getOrNull(index.coerceIn(0, list.lastIndex))?.let(::spotifyId).orEmpty()
-        if (SongPlayer.repeatMode.value == LocalRepeat.ONCE && (picked.isBlank() || picked != shown)) {
+        if (!managed && SongPlayer.repeatMode.value == LocalRepeat.ONCE && (picked.isBlank() || picked != shown)) {
             log("repeat once: cancelled (another song picked), back to off")
             SongPlayer.setRepeatMode(LocalRepeat.OFF)
         }
@@ -544,7 +555,7 @@ object LocalPlayer {
         val isStation = list.singleOrNull()?.isRadio == true
         radioRetries = 0; handler.removeCallbacks(radioSteady)
         // Spotify's queued songs (the account's: maybe queued on another device or install) play first.
-        val (all, fromSpotify) = if (isStation) list to emptyList<LocalTrack>() else AccountSync.withRemoteQueue(list, index.coerceIn(0, list.lastIndex))
+        val (all, fromSpotify) = if (isStation || managed) list to emptyList<LocalTrack>() else AccountSync.withRemoteQueue(list, index.coerceIn(0, list.lastIndex))
         tracks.clear(); tracks.addAll(all); unshuffled = null
         // An index kept from fading belonged to the list before: this one fades from its first song.
         noFadeFor = -1
@@ -566,7 +577,7 @@ object LocalPlayer {
         p.shuffleModeEnabled = false
         // A new session takes the repeat the player shows (changed on a Spotify song meanwhile).
         replaying = null
-        repeat = SongPlayer.repeatMode.value
+        repeat = if (managed) LocalRepeat.OFF else SongPlayer.repeatMode.value
         applyRepeat(p)
         // Paused before it loads: a player left playing by a song before never starts this one.
         if (paused) p.pause()
@@ -2224,7 +2235,8 @@ object LocalPlayer {
 
     /** The Spotify id of [t]: a downloaded/cached song's, or the song an extension streams; "" for the phone's own files. */
     fun spotifyIdOf(t: LocalTrack): String =
-        com.music.spotui.data.offline.OfflineStore.byLocalId(t.id)?.trackId
+        if (t.uri.scheme == com.music.spotui.data.entity.PlaybackRoute.YOUTUBE_SCHEME) ""
+        else com.music.spotui.data.offline.OfflineStore.byLocalId(t.id)?.trackId
             ?: com.music.spotui.data.cache.PlaybackCacheStore.byLocalId(t.id)?.trackId
             ?: t.uri.takeIf { it.scheme == com.music.spotui.extensions.ExtensionAudio.SCHEME }?.lastPathSegment.orEmpty()
 
@@ -2407,7 +2419,7 @@ object LocalPlayer {
         if (CastPlayback.active) CastPlayback.follow(t, exo?.currentPosition ?: 0L)
         SongPlayer.onLocalState(t, playWhenReady(), position(), duration())
         SongPlayer.onLocalQueue(t, upcoming(), queuedCount())
-        AccountSync.localQueueChanged()
+        if (!managedQueue) AccountSync.localQueueChanged()
         updateCue()
     }
 }

@@ -16,6 +16,7 @@ import com.music.spotui.data.entity.HomeSection
 import com.music.spotui.data.entity.LibraryEntry
 import com.music.spotui.data.entity.PodcastModel
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.toSong
 
 /** What kind of page an address in the Squared screens opens. */
 enum class SquaredTargetKind { ALBUM, ARTIST, PLAYLIST, LIKED, SHOW, EPISODE, FOLDER, ENTRY, UNKNOWN }
@@ -96,6 +97,7 @@ fun SongsModel.toCatalogTrack(): CatalogTrack {
     val episode = isEpisode
     val uri = when {
         episode -> SquaredUris.episode(url.removePrefix("episode:"))
+        isYouTube -> url
         spotifyTrackId.isNotBlank() -> "spotify:track:$spotifyTrackId"
         else -> url
     }
@@ -104,7 +106,7 @@ fun SongsModel.toCatalogTrack(): CatalogTrack {
         rowUid = rowUid,
         uri = uri,
         name = title,
-        artist = singer,
+        artist = artistWithSource,
         artistUri = artistIds.firstOrNull()?.let { "spotify:artist:$it" },
         artists = names.mapIndexed { i, n -> CatalogArtist(n, artistIds.getOrNull(i)?.let { "spotify:artist:$it" }) },
         album = album,
@@ -406,17 +408,18 @@ fun com.music.spotui.data.preferences.RecentItem.toHistoryEntry(): SquaredSearch
     val id = key.takeIf { it != name }.orEmpty()
     return when (type) {
         "song" -> {
-            val uri = if (spotifyTrackId.isNotBlank()) "spotify:track:$spotifyTrackId" else songUrl
+            val uri = if (songUrl.startsWith("youtube:") || spotifyTrackId.isBlank()) songUrl else "spotify:track:$spotifyTrackId"
+            val artist = toSong()?.artistWithSource ?: singer
             if (uri.isBlank()) return null
             SquaredSearchHistoryEntry(
                 uri = uri,
                 title = name,
-                subtitle = singer,
+                subtitle = artist,
                 artworkUrl = art,
                 track = CatalogTrack(
                     uri = uri,
                     name = name,
-                    artist = singer,
+                    artist = artist,
                     album = songAlbum,
                     durationMs = durationMs.toLong(),
                     explicit = explicit,

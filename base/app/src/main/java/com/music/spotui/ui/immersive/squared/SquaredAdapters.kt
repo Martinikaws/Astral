@@ -144,7 +144,7 @@ private fun rememberSquaredQueue(state: ImmersivePlayerState): Pair<List<QueueEn
                         index = size,
                         uri = item.uri + "#" + item.uid,
                         title = item.song.title,
-                        artist = item.song.singer,
+                        artist = item.song.artistWithSource,
                         isCurrent = false,
                         queued = true,
                     ),
@@ -156,7 +156,7 @@ private fun rememberSquaredQueue(state: ImmersivePlayerState): Pair<List<QueueEn
                         index = size,
                         uri = item.uri + "#" + item.uid,
                         title = item.song.title,
-                        artist = item.song.singer,
+                        artist = item.song.artistWithSource,
                         isCurrent = false,
                         contextLabel = context,
                     ),
@@ -175,13 +175,9 @@ private fun rememberSquaredQueue(state: ImmersivePlayerState): Pair<List<QueueEn
             },
             onPlayNext = { indices ->
                 indices.mapNotNull(::item).asReversed().forEach { item ->
-                    // An episode goes through the list path, which knows its uri; playNext
-                    // would turn the id into a track.
-                    if (item.uri.startsWith("spotify:episode:") || item.song.url.startsWith("episode:")) {
-                        SongPlayer.queueSongs(listOf(item.song), next = true) {}
-                    } else {
-                        SongPlayer.playNext(item.uri.substringAfterLast(':'))
-                    }
+                    if (SongPlayer.hasMixedQueue) SongPlayer.moveToQueueFront(item)
+                    else if (item.song.spotifyTrackId.isNotBlank()) SongPlayer.playNext(item.song.spotifyTrackId)
+                    else SongPlayer.queueSongs(listOf(item.song), next = true) {}
                 }
             },
             editable = true,

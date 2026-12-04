@@ -828,7 +828,7 @@ private fun RowScope.PlayerCredits(
     }
     Spacer(Modifier.width(10.dp))
     // Beside the credits rather than in the toggle row: liking is about this song.
-    CircleGlyph(
+    if (state.song?.isYouTube != true) CircleGlyph(
         icon = if (state.liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
         contentDescription = stringResource(if (state.liked) R.string.immersive_player_unlike else R.string.immersive_player_like),
         onClick = actions.toggleLike,

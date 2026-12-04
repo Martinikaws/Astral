@@ -139,6 +139,7 @@ object OfflineCrypto {
         /** The address an extension gave is read through the safe client, never through [other] (see [MediaDataSource]). */
         private val net = com.music.spotui.extensions.MediaDataSource()
         private val flacNet = com.music.spotui.extensions.MediaDataSource(com.music.spotui.flac.FlacSources::openStream)
+        private val youtube by lazy { com.music.spotui.video.YouTubeAudioDataSource() }
         /** Which of [other] and [net] is open when [usingOther]. */
         private var active: DataSource = other
         /** An extension's DASH answer, read as one file (see [DashLive]). */
@@ -152,6 +153,11 @@ object OfflineCrypto {
 
         override fun open(dataSpec: DataSpec): Long {
             uri = dataSpec.uri
+            if (dataSpec.uri.scheme == com.music.spotui.data.entity.PlaybackRoute.YOUTUBE_SCHEME) {
+                active = youtube
+                usingOther = true
+                return youtube.open(dataSpec)
+            }
             if (dataSpec.uri.scheme == com.music.spotui.flac.FlacSources.SCHEME) {
                 com.music.spotui.data.DataSaver.check()
                 active = flacNet

@@ -414,6 +414,13 @@ private fun PlaybackPage(navController: NavController, open: (SettingsPage) -> U
             }
             row {
                 ImmersiveSwitchRow(
+                    stringResource(R.string.settings_youtube_search_title), checked = com.music.spotui.data.preferences.YouTubeSearchPref.on,
+                    onChecked = { com.music.spotui.data.preferences.YouTubeSearchPref.set(ctx, it) },
+                    detail = stringResource(R.string.settings_youtube_search_detail),
+                )
+            }
+            row {
+                ImmersiveSwitchRow(
                     stringResource(R.string.settings_keep_playing_title), checked = keepPlaying,
                     onChecked = { keepPlaying = it; app.myspoti.host.android.PlaybackService.setKeepsPlayingOnClose(ctx, it) },
                     detail = stringResource(R.string.settings_keep_playing_detail),

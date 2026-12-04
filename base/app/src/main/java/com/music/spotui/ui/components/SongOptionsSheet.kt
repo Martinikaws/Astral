@@ -150,7 +150,7 @@ fun SongOptionsSheet(
         SleepTimerSheet(onDismiss = { showSleep = false; onDismiss() })
         return
     }
-    val hasId = song.spotifyTrackId.isNotBlank()
+    val hasId = !song.isYouTube && song.spotifyTrackId.isNotBlank()
     // A Live Radio station playing right now: no queue, album or artist page of its own, but
     // (unlike a track with no Spotify id) a name and homepage worth sharing.
     val isRadio = nowPlaying && com.music.spotui.radio.RadioPlayer.current() != null
@@ -179,7 +179,7 @@ fun SongOptionsSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(song.title, color = AppText, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.singer, color = MenuIconColor, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artistWithSource, color = MenuIconColor, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             HorizontalDivider(color = tone(0xFF3E3E3E), thickness = 0.5.dp)
@@ -278,7 +278,7 @@ fun SongOptionsSheet(
                 onDismiss()
                 navController.navigate(albumRoute(song.album, song.singer, song.albumId))
             }
-            MenuRow(Icons.Outlined.Person, stringResource(R.string.context_menu_browse_artist), enabled = !isRadio && song.singer.isNotBlank()) {
+            MenuRow(Icons.Outlined.Person, stringResource(R.string.context_menu_browse_artist), enabled = !isRadio && !song.isYouTube && song.singer.isNotBlank()) {
                 onDismiss()
                 playerViewModel.goToArtist(song.spotifyTrackId, song.singer) { route -> navController.navigate(route) }
             }

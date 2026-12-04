@@ -20,11 +20,15 @@ import kotlinx.coroutines.withContext
 object SongQueue {
     /** Whether [song] can be queued at all: a Spotify song, or one of another provider to look up. */
     fun canQueue(song: SongsModel): Boolean =
-        song.spotifyTrackId.isNotBlank() || song.url.startsWith(CatalogRuntime.PLAY_PREFIX)
+        song.isYouTube || song.spotifyTrackId.isNotBlank() || song.url.startsWith(CatalogRuntime.PLAY_PREFIX)
 
     /** Queues [song] (after the song playing when [next]) and says so; a song Spotify lacks says that instead. */
     fun add(context: Context, song: SongsModel, next: Boolean = false) {
         val appContext = context.applicationContext
+        if (song.isYouTube || SongPlayer.hasMixedQueue && song.spotifyTrackId.isNotBlank()) {
+            SongPlayer.queueSongs(listOf(song), next) { count -> if (count > 0) queued(appContext, next) }
+            return
+        }
         val id = song.spotifyTrackId
         if (id.isNotBlank()) { queue(appContext, id, next); return }
         if (!song.url.startsWith(CatalogRuntime.PLAY_PREFIX)) return
@@ -42,6 +46,10 @@ object SongQueue {
 
     private fun queue(context: Context, spotifyTrackId: String, next: Boolean) {
         if (next) SongPlayer.playNext(spotifyTrackId) else SongPlayer.addToQueue(spotifyTrackId)
+        queued(context, next)
+    }
+
+    private fun queued(context: Context, next: Boolean) {
         val said = if (next) R.string.context_menu_play_next else R.string.snackbar_added_to_queue
         Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
     }

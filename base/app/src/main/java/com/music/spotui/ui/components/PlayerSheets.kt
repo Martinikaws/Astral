@@ -110,7 +110,7 @@ private val RowGround: androidx.compose.ui.graphics.Color
 @Composable
 fun activeDeviceLabel(): String {
     com.music.spotui.cast.CastPlayback.device.value?.let { return it.name }
-    SongPlayer.activeDevice.value?.let { return it.name }
+    if (!SongPlayer.isYouTube) SongPlayer.activeDevice.value?.let { return it.name }
     val route = rememberAudioRoute()
     return when (route.kind) {
         // "This phone", in the player as in the official app. Spotify Connect still lists it under
@@ -125,7 +125,7 @@ fun activeDeviceLabel(): String {
 @Composable
 fun activeDeviceIcon(): ImageVector {
     if (com.music.spotui.cast.CastPlayback.device.value != null) return Icons.Default.Cast
-    SongPlayer.activeDevice.value?.let { return deviceIcon(it.type) }
+    if (!SongPlayer.isYouTube) SongPlayer.activeDevice.value?.let { return deviceIcon(it.type) }
     return when (rememberAudioRoute().kind) {
         AudioRoute.Kind.SPEAKER -> Icons.Default.Smartphone
         AudioRoute.Kind.BLUETOOTH -> Icons.Default.Bluetooth
@@ -140,6 +140,7 @@ fun activeDeviceIcon(): ImageVector {
  */
 @Composable
 fun playingSourceLabel(): String {
+    if (SongPlayer.isYouTube) return "YouTube"
     val uri = SongPlayer.nowPlaying.value.uri
     val answers = com.music.spotui.extensions.ExtensionAudio.answers.intValue
     val downloaded = stringResource(R.string.player_source_downloaded)
@@ -198,6 +199,13 @@ private fun deviceIcon(type: String): ImageVector = when (type.uppercase()) {
 @Composable
 fun DevicesSheet(onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    if (SongPlayer.isYouTube) {
+        LaunchedEffect(Unit) {
+            AudioRoute.pickOutput(context)
+            onDismiss()
+        }
+        return
+    }
     var devices by remember { mutableStateOf<List<SongPlayer.ConnectDevice>?>(null) }
     var quality by remember { mutableStateOf(false) }
     var scan by remember { androidx.compose.runtime.mutableIntStateOf(0) }

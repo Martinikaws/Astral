@@ -398,7 +398,7 @@ private fun QueueRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = song.singer,
+                text = song.artistWithSource,
                 color = Color.Gray,
                 fontSize = 13.sp,
                 maxLines = 1,

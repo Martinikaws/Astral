@@ -135,6 +135,17 @@ object ConnectMirrorPref {
     }
 }
 
+object YouTubeSearchPref {
+    private const val KEY = "youtube_search"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
 /** Controls the Spotify ad blocker and the YouTube Music player-response filter. */
 object AdBlockPref {
     private const val KEY = "block_playback_ads"

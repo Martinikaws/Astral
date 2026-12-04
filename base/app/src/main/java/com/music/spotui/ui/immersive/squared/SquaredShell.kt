@@ -488,13 +488,15 @@ fun SquaredShell(
                                     coverSquareUrl = art?.coverUrl,
                                     coverPending = model.artPending,
                                     onOpenDevices = { showDevices = true },
-                                    onAddToPlaylist = { if (model.song != null) showPlaylists = true },
+                                    onAddToPlaylist = if (model.song?.isYouTube == true) null else ({
+                                        if (model.song != null) showPlaylists = true
+                                    }),
                                     onOpenSongMenu = if (model.song != null) ({ showSongMenu = true }) else null,
                                     onOpenUri = { route, _ -> navController.navigate(route) { launchSingleTop = true } },
                                     onOpenAlbum = if (playback.album.isNotBlank()) model.actions.openAlbum else null,
                                     alreadySaved = model.liked,
                                     inLikedSongs = model.liked,
-                                    onToggleLike = model.actions.toggleLike,
+                                    onToggleLike = model.actions.toggleLike.takeUnless { model.song?.isYouTube == true },
                                     onAnotherDevice = model.onAnotherDevice,
                                 )
                             }

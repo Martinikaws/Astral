@@ -1,11 +1,14 @@
 package com.music.spotui.video
 
 import com.music.spotui.data.offline.InterruptibleHttp
+import com.music.spotui.data.entity.PlaybackRoute
+import com.music.spotui.data.entity.SongsModel
 
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
@@ -14,6 +17,7 @@ import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.Locale
 import org.json.JSONObject
@@ -24,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * YouTube side of music videos, through NewPipeExtractor (as Spotui / NewPipe do):
@@ -93,7 +98,7 @@ object YouTubeSource {
         }
     }
 
-    data class Hit(val url: String, val name: String, val uploader: String, val durationSec: Long)
+    data class Hit(val url: String, val name: String, val uploader: String, val durationSec: Long, val thumbnail: String = "")
 
     // "$" read as "s" in names: "Bu$hi" is the channel "BUSHI", "A$AP" is "ASAP".
     private fun folded(s: String) = java.text.Normalizer.normalize(s.replace('$', 's'), java.text.Normalizer.Form.NFD)
@@ -114,13 +119,69 @@ object YouTubeSource {
             ext.fetchPage()
             checkInterrupted()
             ext.initialPage.items.filterIsInstance<StreamInfoItem>().map {
-                Hit(it.url.replace("://music.youtube.com/", "://www.youtube.com/"), it.name, it.uploaderName.orEmpty(), it.duration)
+                Hit(it.url.replace("://music.youtube.com/", "://www.youtube.com/"), it.name, it.uploaderName.orEmpty(), it.duration,
+                    it.thumbnails.lastOrNull()?.url.orEmpty())
             }
         }
     }
 
     /** Plain YouTube videos for [query] (a podcast episode's upload, for SponsorBlock); blocking, call off the main thread. */
     fun searchVideos(query: String): List<Hit> = search(query, YoutubeSearchQueryHandlerFactory.VIDEOS)
+
+    suspend fun searchTracks(query: String): List<SongsModel> = coroutineScope {
+        val songs = async { searchTracks(query, YoutubeSearchQueryHandlerFactory.MUSIC_SONGS) }
+        val videos = async { searchTracks(query, YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS) }
+        val uploads = async { searchTracks(query, YoutubeSearchQueryHandlerFactory.VIDEOS) }
+        songs.await() + videos.await() + uploads.await()
+    }
+
+    private val artistTitleSeparator = Regex("""\s+[-–—]\s+""")
+    private val musicUpload = Regex("""(?i)\b(?:official (?:music )?(?:video|audio)|lyrics?|visuali[sz]er)\b""")
+    private val recordingVariant = Regex("""(?i)^\s*(?:\(|\[)?\s*(?:live|remix|edit|acoustic|extended|instrumental|remaster)\b""")
+    private val topicSuffix = Regex("""(?i)\s+-\s+topic$""")
+
+    private suspend fun searchTracks(query: String, filter: String): List<SongsModel> =
+        withTimeoutOrNull(7_500L) {
+            runInterruptible(Dispatchers.IO) {
+                val queryKey = norm(query)
+                optionalExtraction("YouTube search") { search(query, filter) }.orEmpty().mapNotNull { hit ->
+                    val id = videoId(hit.url) ?: return@mapNotNull null
+                    if (hit.durationSec !in 1L..(Int.MAX_VALUE / 1_000).toLong() || hit.name.isBlank()) return@mapNotNull null
+                    val musicSong = filter == YoutubeSearchQueryHandlerFactory.MUSIC_SONGS
+                    val uploader = hit.uploader.replace(topicSuffix, "").trim()
+                    val pair = artistTitleSeparator.split(hit.name, limit = 2)
+                    val prefix = norm(pair[0])
+                    val suffix = pair.getOrNull(1)?.let(::norm).orEmpty()
+                    val hasArtistPrefix = !musicSong && pair.size == 2 && prefix.isNotBlank() && (
+                        prefix == norm(uploader).removeSuffix("vevo") ||
+                            suffix.isNotBlank() && !recordingVariant.containsMatchIn(pair[1]) &&
+                            queryKey.contains(prefix) && queryKey.contains(suffix)
+                        )
+                    if (filter == YoutubeSearchQueryHandlerFactory.VIDEOS && !hasArtistPrefix &&
+                        !musicUpload.containsMatchIn(hit.name) && !topicSuffix.containsMatchIn(hit.uploader) &&
+                        !uploader.endsWith("VEVO", ignoreCase = true) && queryKey != norm(hit.name)) return@mapNotNull null
+                    val uri = PlaybackRoute.YouTube(id).uri
+                    SongsModel(
+                        id = uri.hashCode() and Int.MAX_VALUE,
+                        title = if (hasArtistPrefix) pair[1] else hit.name,
+                        album = "",
+                        singer = if (hasArtistPrefix) pair[0] else uploader,
+                        coverUri = hit.thumbnail,
+                        url = uri,
+                        durationMs = (hit.durationSec * 1_000).toInt(),
+                    )
+                }
+            }
+        }.orEmpty()
+
+    /** A progressive audio stream, shared with the playback preloader. */
+    fun audioStream(info: StreamInfo): AudioStream? =
+        info.audioStreams
+            .filter { it.isUrl && it.content.startsWith("https://") && (it.format == MediaFormat.M4A || it.format == MediaFormat.WEBMA_OPUS) }
+            .minWithOrNull(compareBy(
+                { if (it.format == MediaFormat.M4A) 0 else 1 },
+                { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE },
+            ))
 
     private fun elided(s: String) = s.replace(Regex("""(?<=\p{L})['’](?=\p{L})"""), "")
 

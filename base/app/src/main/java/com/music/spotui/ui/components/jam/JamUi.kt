@@ -187,6 +187,7 @@ internal object JamLinks {
  * so closing the devices sheet does not cancel an in-flight join.
  */
 internal fun joinJam(context: Context, raw: String, onDismiss: () -> Unit) {
+    if (com.music.spotui.di.SongPlayer.isYouTube) return
     fun failed() = Toast.makeText(
         context.applicationContext,
         context.getString(R.string.jam_failed),
@@ -210,6 +211,7 @@ internal fun joinJam(context: Context, raw: String, onDismiss: () -> Unit) {
  */
 @Composable
 fun JamSection(onDismiss: () -> Unit) {
+    if (com.music.spotui.di.SongPlayer.isYouTube) return
     val jam = MyspotiRuntime.api.jam
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

@@ -38,5 +38,8 @@
     <string name="welcome_start">Get started</string>
     <string name="setup_account_spotify_next">You sign in next, on Spotify\'s own page. Astral never sees your password.</string>
     <string name="settings_block_ads_title">Block playback ads</string>
+    <string name="settings_youtube_search_title">YouTube in search</string>
+    <string name="settings_youtube_search_detail">Show songs from YouTube that Spotify didn’t find.</string>
+    <string name="mixed_search_results">Search results</string>
     <string name="settings_block_ads_detail">Filter Spotify and YouTube Music web-player ads and mute ads on selected Spotify Connect devices.</string>
 </resources>

@@ -76,7 +76,6 @@ import com.music.spotui.data.preferences.clearRecentItems
 import com.music.spotui.data.preferences.getRecentItems
 import com.music.spotui.data.preferences.removeRecentItem
 import com.music.spotui.di.Graph
-import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.immersive.sheets.ImmersiveSongOptionsSheet
 import com.music.spotui.ui.components.launchVoiceSearch
 import com.music.spotui.ui.immersive.Immersive
@@ -202,12 +201,7 @@ fun ImmersiveSearchScreen(navController: NavController) {
     val tiles = rememberBrowseTiles()
 
     val title = stringResource(R.string.navigationbar_musicappitems_search_title)
-    val playSong: (SongsModel) -> Unit = { song ->
-        // A radio from the tapped track (queue = this song + recommendations), not the list.
-        vm.startRadioFromSong(song)
-        SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true)
-        vm.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
-    }
+    val playSong: (SongsModel) -> Unit = { vm.playResult(it, context) }
 
     val starryEnabled by StarryNightPref.enabled.collectAsState()
     val pageBg = if (starryEnabled && Immersive.Page == Color.Transparent) Color.Transparent else Immersive.Page
@@ -384,11 +378,7 @@ private fun loadRecents(context: Context): List<RecentItem> =
 /** Replays a recent song or opens its album, artist, show or playlist, as the Classic screen does. */
 private fun openRecent(item: RecentItem, navController: NavController, vm: SearchViewModel, context: Context) {
     when (item.type) {
-        "song" -> item.toSong()?.let { song ->
-            vm.startRadioFromSong(song)
-            SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true)
-            vm.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
-        }
+        "song" -> item.toSong()?.let { vm.playResult(it, context) }
         "artist" -> navController.navigate(artistRoute(item.name, item.key.takeIf { it != item.name }.orEmpty()))
         "album" -> navController.navigate(albumRoute(item.name, item.singer, item.key.takeIf { it != item.name }.orEmpty()))
         "show" -> navController.navigate(showRoute(item.key, item.name))
@@ -820,7 +810,7 @@ private fun TopResultCard(song: SongsModel, onPlay: () -> Unit, onMore: () -> Un
                 Column(Modifier.weight(1f)) {
                     Text(text = song.title, style = Immersive.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
-                    Text(text = song.singer, style = Immersive.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(text = song.artistWithSource, style = Immersive.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 ImmersiveMoreButton(onClick = onMore, tint = Immersive.Text, iconSize = 24.dp)
             }

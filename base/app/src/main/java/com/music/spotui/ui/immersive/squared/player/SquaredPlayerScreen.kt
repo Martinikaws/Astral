@@ -402,7 +402,7 @@ fun PlayerScreen(
     /** Opens Astral's own device picker (DevicesSheet). */
     onOpenDevices: () -> Unit,
     /** Opens Astral's add-to-playlist sheet. */
-    onAddToPlaylist: () -> Unit,
+    onAddToPlaylist: (() -> Unit)?,
     onOpenSongMenu: (() -> Unit)? = null,
     /**
      * Opens an artist, a playlist or an album by uri, with a name to show while
@@ -1610,7 +1610,7 @@ fun PlayerScreen(
                                         )
                                     }
                                 }
-                                if (true) {
+                                if (onAddToPlaylist != null) {
                                 Spacer(Modifier.size(8.dp))
                                 RoundGlassButton(
                                     backdrop = lowerBackdrop,

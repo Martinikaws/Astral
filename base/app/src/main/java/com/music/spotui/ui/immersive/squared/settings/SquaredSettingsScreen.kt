@@ -458,6 +458,12 @@ private fun PlaybackPage(padding: PaddingValues, header: @Composable () -> Unit)
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
+                        stringResource(R.string.settings_youtube_search_title), com.music.spotui.data.preferences.YouTubeSearchPref.on,
+                        detail = stringResource(R.string.settings_youtube_search_detail),
+                        onChange = { com.music.spotui.data.preferences.YouTubeSearchPref.set(ctx, it) },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
                         stringResource(R.string.settings_keep_playing_title), keepPlaying,
                         detail = stringResource(R.string.settings_keep_playing_detail),
                         onChange = { keepPlaying = it; app.myspoti.host.android.PlaybackService.setKeepsPlayingOnClose(ctx, it) },

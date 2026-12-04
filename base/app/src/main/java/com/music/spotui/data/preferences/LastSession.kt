@@ -12,7 +12,7 @@ object LastSession {
     const val SOURCE_SPOTIFY = "spotify"
     const val SOURCE_LOCAL = "local"
 
-    private const val MAX_QUEUE = 100
+    internal const val MAX_QUEUE = 100
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** The songs of the session's queue as stored; capped so the preferences stay small. */

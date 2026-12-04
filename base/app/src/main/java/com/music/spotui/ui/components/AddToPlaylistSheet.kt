@@ -78,6 +78,10 @@ fun AddToPlaylistSheet(
     excludePlaylistId: String? = null,
     onMoved: (() -> Unit)? = null,
 ) {
+    if (song.isYouTube) {
+        LaunchedEffect(song.url) { onDismiss() }
+        return
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val ytmUri = song.ytmPlaylistTrackUri
     val youtubeMusic = ytmUri != null

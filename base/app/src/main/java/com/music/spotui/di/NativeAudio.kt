@@ -429,6 +429,10 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     }
 
     private fun continueAfterContext(e: NativeEngine, ended: EngineEvent.ContextEnded) {
+        if (SongPlayer.hasMixedQueue) {
+            SongPlayer.onMixedSpotifyEnded(ended.uri)
+            return
+        }
         val request = recoveryGeneration.get()
         val autoplay = com.music.spotui.data.preferences.AutoplayPref
         if (!autoplay.on || !ended.uri.startsWith("spotify:track:") || !canRecover(e, request)) return

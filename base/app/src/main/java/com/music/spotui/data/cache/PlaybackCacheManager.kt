@@ -55,7 +55,7 @@ object PlaybackCacheManager {
         val count = preloadCount(context)
         val toPreload = songs.take(count).filter { song ->
             val id = song.spotifyTrackId
-            id.isNotBlank() && !OfflineStore.isDownloaded(id) && !PlaybackCacheStore.isCached(id)
+            !song.isYouTube && id.isNotBlank() && !OfflineStore.isDownloaded(id) && !PlaybackCacheStore.isCached(id)
         }
 
         if (toPreload.isEmpty()) return
@@ -131,13 +131,11 @@ object PlaybackCacheManager {
             ?: YouTubeSource.findAudio(song.title, song.singer, song.durationMs.toLong())
             ?: return null
         val info = runCatching { YouTubeSource.info(hit.url) }.getOrNull() ?: return null
-        val stream = info.audioStreams
-            .filter { it.format == MediaFormat.M4A || it.format == MediaFormat.WEBMA_OPUS }
-            .sortedWith(compareBy({ if (it.format == MediaFormat.M4A) 0 else 1 }, { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE }))
-            .firstOrNull() ?: return null
+        val stream = YouTubeSource.audioStream(info) ?: return null
         val out = PlaybackCacheStore.createCacheFile(id, if (stream.format == MediaFormat.M4A) "m4a" else "webm")
         val ok = runCatching {
-            RangeAudioDownload.fetch(YouTubeSource.http, stream.content, out, emptyMap())
+            RangeAudioDownload.fetch(YouTubeSource.http, stream.content, out,
+                com.music.spotui.video.MusicVideoController.streamHeaders(stream.content))
             out.isFile && out.length() > 10_000L
         }.getOrDefault(false)
         if (!ok) {

@@ -72,11 +72,7 @@ fun SquaredSearchHost(navController: NavController) {
         addRecentItem(context, song.toRecentItem())
         recents = getRecentItems(context)
     }
-    val playSong: (SongsModel) -> Unit = { song ->
-        vm.startRadioFromSong(song)
-        SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true)
-        vm.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
-    }
+    val playSong: (SongsModel) -> Unit = { vm.playResult(it, context) }
 
     SquaredSearchScreen(
         state = state,

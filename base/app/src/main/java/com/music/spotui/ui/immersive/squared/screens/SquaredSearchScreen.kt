@@ -299,8 +299,10 @@ fun SquaredSearchScreen(
 
             else -> {
                 val all = kind == Kind.ALL
-                val tracks = state.results.tracks
-                    .let { if (all) it.take(TOP_RESULTS) else it }
+                val tracks = if (all) {
+                    val (youtube, spotify) = state.results.tracks.partition { it.uri.startsWith("youtube:") }
+                    spotify.take(TOP_RESULTS) + youtube.take(TOP_RESULTS)
+                } else state.results.tracks
 
                 if ((all || kind == Kind.TRACKS) && tracks.isNotEmpty()) {
                     item(contentType = "section") { SectionTitle(stringResource(R.string.squared_tracks)) }

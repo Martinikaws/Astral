@@ -126,7 +126,7 @@ fun ImmersiveSongOptionsSheet(
     }
     if (showSleep) { SleepTimerSheet(onDismiss = { showSleep = false; onDismiss() }); return }
 
-    val hasId = song.spotifyTrackId.isNotBlank()
+    val hasId = !song.isYouTube && song.spotifyTrackId.isNotBlank()
     // A Live Radio station playing right now: no queue, album or artist page of its own, but
     // (unlike a track with no Spotify id) a name and homepage worth sharing.
     val isRadio = nowPlaying && com.music.spotui.radio.RadioPlayer.current() != null
@@ -135,7 +135,7 @@ fun ImmersiveSongOptionsSheet(
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     ImmersiveSheet(onDismiss = onDismiss, imageUrl = song.coverUri) {
-        ImmersiveSheetHeader(title = song.title, subtitle = song.singer, coverUrl = song.coverUri)
+        ImmersiveSheetHeader(title = song.title, subtitle = song.artistWithSource, coverUrl = song.coverUri)
         ImmersiveSheetDivider()
 
         ImmersiveSheetRow(
@@ -230,7 +230,7 @@ fun ImmersiveSongOptionsSheet(
             onDismiss()
             navController.navigate(albumRoute(song.album, song.singer, song.albumId))
         }
-        ImmersiveSheetRow(Icons.Rounded.Person, stringResource(R.string.context_menu_browse_artist), enabled = !isRadio && song.singer.isNotBlank()) {
+        ImmersiveSheetRow(Icons.Rounded.Person, stringResource(R.string.context_menu_browse_artist), enabled = !isRadio && !song.isYouTube && song.singer.isNotBlank()) {
             onDismiss()
             playerViewModel.goToArtist(song.spotifyTrackId, song.singer) { route -> navController.navigate(route) }
         }

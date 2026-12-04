@@ -106,7 +106,7 @@ fun ImmersiveSongRow(
     val subtitle = if (showAlbum && song.album.isNotBlank() && song.singer.isNotBlank()) {
         "${song.singer} · ${song.album}"
     } else {
-        song.singer.ifBlank { song.album }
+        song.artistWithSource.ifBlank { song.album }
     }
     RowScaffold(
         title = song.title,

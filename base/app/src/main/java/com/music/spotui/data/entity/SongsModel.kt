@@ -46,4 +46,12 @@ data class SongsModel(
 
     /** A podcast episode (url = "episode:<raw id>"), not a music track. */
     val isEpisode : Boolean get() = url.startsWith("episode:")
+
+    val isYouTube: Boolean get() = url.startsWith("youtube:", ignoreCase = true)
+
+    val artistWithSource: String get() = when {
+        !isYouTube -> singer
+        singer.isBlank() -> "YouTube"
+        else -> "YouTube · $singer"
+    }
 }

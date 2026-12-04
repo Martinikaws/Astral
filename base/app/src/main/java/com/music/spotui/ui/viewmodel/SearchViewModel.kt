@@ -9,14 +9,21 @@ import androidx.lifecycle.viewModelScope
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.SearchResults
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.YouTubeSearchPref
 import com.music.spotui.di.CurrentSongState
+import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.repository.AppRepository
+import com.music.spotui.video.MixedSearch
+import com.music.spotui.video.YouTubeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class SearchViewModel constructor(private val repository: AppRepository = Graph.repository, private val currentSongState: CurrentSongState = Graph.currentSongState) : ViewModel() {
 
@@ -48,6 +55,11 @@ class SearchViewModel constructor(private val repository: AppRepository = Graph.
         // Start empty — results come from live searches, not the rate-limited
         // personalized top-tracks feed (which returned 429 and blanked the screen).
         _songs.value = Response.Success(emptyList())
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { YouTubeSearchPref.on }.drop(1).collect {
+                if (query.isNotBlank()) search(query)
+            }
+        }
     }
 
     fun updateQueue(songs: List<SongsModel>) = currentSongState.updateQueue(songs)
@@ -62,7 +74,7 @@ class SearchViewModel constructor(private val repository: AppRepository = Graph.
     fun startRadioFromSong(song: SongsModel) {
         currentSongState.updateQueue(listOf(song))
         val seed = song.spotifyTrackId
-        if (seed.isBlank()) return
+        if (song.isYouTube || seed.isBlank()) return
         viewModelScope.launch(Dispatchers.IO) {
             val recs = repository.provideRecommendations(listOf(seed))
             val current = currentSongState.queue.value
@@ -74,6 +86,17 @@ class SearchViewModel constructor(private val repository: AppRepository = Graph.
         }
     }
 
+    fun playResult(song: SongsModel, context: android.content.Context) {
+        if (song.isYouTube) {
+            val songs = (_results.value as? Response.Success)?.data?.songs.orEmpty()
+            SongPlayer.playSong(song.url, context, songs = songs.takeIf { song in it } ?: listOf(song), alone = true)
+            return
+        }
+        startRadioFromSong(song)
+        SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true)
+        updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
+    }
+
     fun updateSongState(coverUri: String, title: String, singer: String, playingState: Boolean, songId : Int, songIndex : Int = 0, album : String = "") {
         currentSongState.updateSongState(coverUri, title, singer, playingState, songId, songIndex, album)
     }
@@ -81,29 +104,52 @@ class SearchViewModel constructor(private val repository: AppRepository = Graph.
     fun search(query: String) {
         this.query = query
         searchJob?.cancel()
-        // Typed again lately (back to a shorter text, a retyped word): the results of then, at once.
-        RecentSearches.get(query)?.let { cached ->
-            _results.value = Response.Success(cached)
-            _songs.value = Response.Success(cached.songs)
+        if (query.isBlank()) {
+            publish(Response.Success(SearchResults()))
             return
         }
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(300) // the debounce: a result per pause in typing, not per letter
-            var last: SearchResults? = null
-            repository.searchEverything(query).collect { result ->
-                // While the next results load, the last ones stay on screen.
-                val keep = result is Response.Loading && (_results.value as? Response.Success)?.data?.let { it != SearchResults() } == true
-                if (!keep) _results.value = result
-                if (result is Response.Success) last = result.data
-                // Keep the legacy songs flow in sync for any remaining consumers.
-                _songs.value = when (result) {
-                    is Response.Success -> Response.Success(result.data.songs)
-                    is Response.Error -> Response.Error(result.error)
-                    is Response.Loading -> Response.Loading()
+        val cached = RecentSearches.get(query)
+        cached?.let { publish(Response.Success(it)) }
+        // Keep previous Spotify results during the debounce, but never show another query's YouTube results.
+        if (cached == null) (_results.value as? Response.Success)?.data?.let { before ->
+            if (before.songs.any { it.isYouTube }) publish(Response.Success(before.copy(songs = before.songs.filterNot { it.isYouTube })))
+        }
+        val searchYouTube = YouTubeSearchPref.on
+        searchJob = viewModelScope.launch {
+            delay(300)
+            var spotify: Response<SearchResults> = cached?.let { Response.Success(it) } ?: Response.Loading()
+            var youtube = emptyList<SongsModel>()
+            fun merge() {
+                val base = (spotify as? Response.Success)?.data
+                val extra = MixedSearch.exclusiveSongs(base?.songs.orEmpty(), youtube)
+                // Wait for Spotify's track response before showing YouTube, so duplicates never flash.
+                when {
+                    base != null -> publish(Response.Success(base.copy(songs = base.songs + extra)))
+                    spotify is Response.Error && extra.isNotEmpty() -> publish(Response.Success(SearchResults(songs = extra)))
+                    spotify !is Response.Loading || (_results.value as? Response.Success)?.data.let { it == null || it == SearchResults() } ->
+                        publish(spotify)
                 }
             }
-            // Only a search that ran to its end (not one cut by the next letter, nor an error) is remembered.
-            last?.let { RecentSearches.put(query, it) }
+            if (searchYouTube && !com.music.spotui.data.DataSaver.active) launch {
+                youtube = withTimeoutOrNull(12_000) { YouTubeSource.searchTracks(query) }.orEmpty()
+                merge()
+            }
+            if (cached == null) {
+                repository.searchEverything(query).flowOn(Dispatchers.IO).collect { result ->
+                    spotify = result
+                    merge()
+                }
+                (spotify as? Response.Success)?.data?.let { RecentSearches.put(query, it) }
+            }
+        }
+    }
+
+    private fun publish(result: Response<SearchResults>) {
+        _results.value = result
+        _songs.value = when (result) {
+            is Response.Success -> Response.Success(result.data.songs)
+            is Response.Error -> Response.Error(result.error)
+            is Response.Loading -> Response.Loading()
         }
     }
 

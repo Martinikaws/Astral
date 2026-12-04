@@ -611,19 +611,21 @@ fun PlayerScreen(navController: NavController) {
             if (!immersive) {
                 PlayerInfo(
                     songTitle = outgoing?.title ?: songTitle,
-                    songSinger = outgoing?.artist ?: songSinger,
+                    songSinger = outgoing?.artist ?: currentTrack?.takeIf { it.isYouTube }?.artistWithSource ?: songSinger,
                     wordsAlpha = { blend?.wordsAlpha() ?: 1f },
                     explicit = outgoing == null && (np.explicit || currentTrack?.explicit == true),
                     liked = isLiked.value,
                     onLikeClick = { playerViewModel.updateLikeState(!isLiked.value) },
                     likeSong = { nowPlayingSong(playerViewModel) },
                     adPlaying = adPlaying,
-                    onTitleClick = { openNowPlayingAlbum(playerViewModel, songSinger, titleScope) { navController.navigate(it) } },
-                    onArtistClick = {
+                    onTitleClick = if (SongPlayer.isYouTube) null else ({
+                        openNowPlayingAlbum(playerViewModel, songSinger, titleScope) { navController.navigate(it) }
+                    }),
+                    onArtistClick = if (SongPlayer.isYouTube) null else ({
                         playerViewModel.goToArtist(SongPlayer.currentTrackId, songSinger) { route ->
                             navController.navigate(route)
                         }
-                    },
+                    }),
                     // One tap per artist: each name opens that artist, not the choice.
                     artistCredit = com.music.spotui.ui.components.rememberArtistCredit(displayedTrackId, outgoing?.artist ?: songSinger, Color.White.copy(alpha = 0.7f)) { a ->
                         navController.navigate(com.music.spotui.ui.components.ArtistChooser.routeOf(a))
@@ -1496,7 +1498,7 @@ fun PlayerConnectRow(
                     contentDescription = stringResource(R.string.action_share_label),
                 )
                 androidx.compose.material3.DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
-                    androidx.compose.material3.DropdownMenuItem(
+                    if (!SongPlayer.isYouTube) androidx.compose.material3.DropdownMenuItem(
                         text = { Text(stringResource(R.string.share_link)) },
                         onClick = {
                             shareMenu = false
@@ -1569,6 +1571,7 @@ fun PlayerOptionsSheet(
  * resolves it).
  */
 fun openNowPlayingAlbum(playerViewModel: PlayerViewModel, singer: String, scope: kotlinx.coroutines.CoroutineScope, navigate: (String) -> Unit) {
+    if (SongPlayer.isYouTube) return
     val song = nowPlayingSong(playerViewModel)
     val albumId = song.albumId
     val albumName = playerViewModel.currentSongAlbum.value.ifBlank { song.album }
@@ -1595,7 +1598,7 @@ fun nowPlayingSong(playerViewModel: PlayerViewModel): SongsModel {
         album = known?.album?.ifBlank { null } ?: playerViewModel.currentSongAlbum.value,
         singer = playerViewModel.currentSongSinger.value,
         coverUri = playerViewModel.currentSongCoverUri.value,
-        url = known?.url.orEmpty(),
+        url = if (SongPlayer.isYouTube) np.uri else known?.url.orEmpty(),
         spotifyTrackId = SongPlayer.currentTrackId,
         explicit = np.explicit,
         albumId = np.albumUri.substringAfterLast(":", "").ifBlank { known?.albumId.orEmpty() },
@@ -1608,13 +1611,14 @@ fun nowPlayingSong(playerViewModel: PlayerViewModel): SongsModel {
  */
 @Composable
 fun AddButton(song: () -> SongsModel, liked: Boolean, size: androidx.compose.ui.unit.Dp = 28.dp, touch: androidx.compose.ui.unit.Dp = size, onLike: () -> Unit) {
+    val current = song()
+    if (current.isYouTube) return
     val context = androidx.compose.ui.platform.LocalContext.current
     var savedIn by remember { mutableStateOf<SongsModel?>(null) }
     savedIn?.let { s ->
         com.music.spotui.ui.components.SavedInSheet(song = s, context = context, onDismiss = { savedIn = null })
     }
     // A song smart shuffle mixed in is not in the playlist: its + adds it there (Spotify's sparkle +).
-    val current = song()
     // Saved somewhere, as in the official app: liked, or playing from one of the user's own
     // playlists (reported: songs of one's playlists showed a bare +, as if saved nowhere).
     val contextUri = SongPlayer.nowPlaying.value.contextUri

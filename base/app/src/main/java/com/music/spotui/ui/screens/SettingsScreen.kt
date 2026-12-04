@@ -208,6 +208,12 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.AdBlockPref.on,
                 onChecked = { com.music.spotui.data.preferences.AdBlockPref.set(ctx, it) },
             )
+            OptionRow(
+                label = stringResource(R.string.settings_youtube_search_title),
+                detail = stringResource(R.string.settings_youtube_search_detail),
+                checked = com.music.spotui.data.preferences.YouTubeSearchPref.on,
+                onChecked = { com.music.spotui.data.preferences.YouTubeSearchPref.set(ctx, it) },
+            )
             var keepPlaying by remember { mutableStateOf(app.myspoti.host.android.PlaybackService.keepsPlayingOnClose(ctx)) }
             OptionRow(
                 label = stringResource(R.string.settings_keep_playing_title),
