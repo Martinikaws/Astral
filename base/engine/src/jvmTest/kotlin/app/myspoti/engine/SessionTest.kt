@@ -28,6 +28,22 @@ class SessionTest {
     }
 
     @Test
+    fun closed_connection_during_report_keeps_processing_player_events() = runTest {
+        val rig = Rig(backgroundScope)
+        rig.start()
+        rig.engine.handleDealerFrame(rig.replaceState(2, paused = false, seekTo = 0))
+        rig.http.gates["started_playing"] = kotlinx.coroutines.CompletableDeferred<Unit>().apply {
+            completeExceptionally(java.io.IOException("connection closed"))
+        }
+        val send = rig.player.onEvent!!
+        send(PlayerEvent.Playing(0))
+        send(PlayerEvent.Position(1_000))
+        send(PlayerEvent.Seeked(3_000))
+        runCurrent()
+        assertEquals(listOf("before_track_load", "started_playing", "seek"), rig.http.debugSources())
+    }
+
+    @Test
     fun play_to_the_end_then_advance() = runTest {
         val rig = Rig(backgroundScope)
         rig.start()

@@ -188,7 +188,17 @@ class NativeEngine(
         socket = ws
         connectionId = awaitConnectionId(ws)
         player.setListener { playerInputs.trySend(it) }
-        jobs += scope.launch { for (e in playerInputs) handlePlayerEvent(e) }
+        jobs += scope.launch {
+            for (event in playerInputs) {
+                try {
+                    handlePlayerEvent(event)
+                } catch (failure: Exception) {
+                    ensureActive()
+                    // A failed state report must not terminate the listener or replay a command.
+                    emit(EngineEvent.Failure("player event: ${failure.message}"))
+                }
+            }
+        }
         jobs += scope.launch { readDealer(ws) }
         jobs += scope.launch { while (true) { delay(30_000); runCatching { ws.send("""{"type":"ping"}""") } } }
 
