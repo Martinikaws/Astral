@@ -2,6 +2,9 @@ package com.music.spotui.ui.look
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -14,10 +17,14 @@ import androidx.compose.ui.unit.IntSize
  * element was then. Seen before the click handlers below it and never consumed, so a tap on a
  * lyric line can be turned into the word it landed on.
  */
-fun Modifier.lastPress(onDown: (Offset, IntSize) -> Unit): Modifier = pointerInput(onDown) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        onDown(down.position, size)
+@Composable
+fun Modifier.lastPress(onDown: (Offset, IntSize) -> Unit): Modifier {
+    val latestOnDown by rememberUpdatedState(onDown)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            latestOnDown(down.position, size)
+        }
     }
 }
 

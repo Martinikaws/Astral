@@ -6,6 +6,7 @@
  */
 package com.music.spotui.ui.immersive.squared
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -244,6 +245,8 @@ private fun rememberSquaredLyrics(): SquaredLyricsState {
 internal fun rememberSquaredMotionAllowed(): Boolean {
     val context = LocalContext.current
     val energy by app.myspoti.power.EnergySettings.state.collectAsState()
+    val presentation by com.music.spotui.data.PlaybackVisibility.state.collectAsStateWithLifecycle()
+    if (!presentation.showEffects) return false
     return motionAllowed(
         canvasSetting = com.music.spotui.data.preferences.CanvasPref.background,
         energyAllowsCanvas = energy.policy.allowCanvas,

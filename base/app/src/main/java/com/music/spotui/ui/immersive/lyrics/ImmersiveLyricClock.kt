@@ -87,8 +87,10 @@ internal fun rememberLyricsPlayhead(trackKey: Any, playing: Boolean, fps: Int = 
     val head = remember(trackKey) { LyricsPlayhead(lyricsPosition()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val energy by app.myspoti.power.EnergySettings.state.collectAsStateWithLifecycle()
-    val periodMs = 1000L / minOf(fps, energy.policy.lyricsFps).coerceIn(1, 120)
-    LaunchedEffect(head, playing, lifecycle, periodMs) {
+    val presentation by com.music.spotui.data.PlaybackVisibility.state.collectAsStateWithLifecycle()
+    val periodMs = 1000L / minOf(fps, energy.policy.lyricsFps, if (presentation.hot) 15 else 120).coerceIn(1, 120)
+    LaunchedEffect(head, playing, presentation.visible, lifecycle, periodMs) {
+        if (!presentation.visible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (!playing) {
                 // Not moving: each reading is the truth, including a seek made while paused.

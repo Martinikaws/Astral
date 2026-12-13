@@ -12,14 +12,21 @@ import androidx.compose.ui.text.font.FontWeight
 import app.myspoti.engine.R
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.rememberPerformanceTier
 
 /** The look the screens below are drawn in; see [Look]. */
 val LocalLook = compositionLocalOf { Look.CLASSIC }
 
-/** Hands the chosen look ([LookPref.look]) to everything inside. */
+/** Provides the chosen look and performance settings to the UI tree. */
 @Composable
 fun ProvideLook(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalLook provides LookPref.look, content = content)
+    val perfTier = rememberPerformanceTier()
+    CompositionLocalProvider(
+        LocalLook provides LookPref.look,
+        LocalPerformanceTier provides perfTier,
+        content = content,
+    )
 }
 
 /** True when any interactive floating glass look is active ([Look.IMMERSIVE], [Look.GLASSIFY], [Look.LIQUID_MUSIC], [Look.CUPERTINO]). */

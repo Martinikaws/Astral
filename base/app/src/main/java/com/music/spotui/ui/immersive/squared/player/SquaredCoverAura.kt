@@ -24,9 +24,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.PerformanceTier
+import com.music.spotui.ui.look.rememberReduceMotion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
@@ -82,24 +84,36 @@ fun CoverAura(
         ).value
     }
 
-    val transition = rememberInfiniteTransition(label = "aura")
-    // One phase read at several speeds below, rather than several animations:
-    // they would drift apart on a dropped frame and this cannot.
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(CYCLE_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase",
-    )
+    val tier = LocalPerformanceTier.current
+    val reduceMotion = rememberReduceMotion()
+    val animate = playing && !reduceMotion && tier.allowAnimatedBackdrop
 
     // Held where it was rather than snapped anywhere: the light stops, it does
     // not jump back to a starting position.
-    val frozen = remember { mutableFloatStateOf(0f) }
-    if (playing) frozen.floatValue = phase
-    val turn = frozen.floatValue * TAU
+    val frozen = remember { FloatArray(1) }
+    val phaseState: State<Float>? = if (animate) {
+        val transition = rememberInfiniteTransition(label = "aura")
+        val start = frozen[0]
+        // One phase read at several speeds below, rather than several animations:
+        // they would drift apart on a dropped frame and this cannot.
+        transition.animateFloat(
+            initialValue = start,
+            targetValue = start + 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(CYCLE_MS, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "phase",
+        )
+    } else {
+        null
+    }
+
+    val blurRadius = when (tier) {
+        PerformanceTier.HIGH -> BLUR
+        PerformanceTier.MEDIUM -> 24.dp
+        PerformanceTier.LOW -> 0.dp
+    }
 
     Canvas(
         modifier
@@ -111,8 +125,16 @@ fun CoverAura(
             // where the edge was, and that ridge is what the glass above has
             // something to bend. So the beams and the caustics are drawn crisp
             // and the whole thing is put out of focus afterwards.
-            .blur(BLUR),
+            .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier),
     ) {
+        val currentPhase = if (phaseState != null) {
+            val p = phaseState.value % 1f
+            frozen[0] = p
+            p
+        } else {
+            frozen[0]
+        }
+        val turn = currentPhase * TAU
         // The bed: wide, soft, and the only part meant to be looked at
         // directly. Everything after this is for the glass.
         repeat(3) { index ->

@@ -56,11 +56,6 @@ object SongPlayer {
     private const val END_OF_TRACK_MARGIN_MS = 600L
     /** How often the state is read again while another device plays and the app is on screen. */
     private const val REMOTE_REFRESH_MS = 3_000L
-    /**
-     * The same with the app in the background or the screen off: the notification's clock runs on
-     * by itself and Spotify's own messages bring a change; the song's end is read at once (overdue).
-     */
-    private const val REMOTE_BACKGROUND_REFRESH_MS = 30_000L
     /** How often the state is read again while this phone plays (the page pushes its changes). */
     private const val LOCAL_REFRESH_MS = 15_000L
     /** Nothing to read (this phone is idle): the refresh loop sleeps this long, or until a state or a Connect device wakes it. */
@@ -585,6 +580,11 @@ object SongPlayer {
         // every 3 s, waking the main thread: it sleeps then, and a pushed state or a Connect device
         // wakes it (the long timeout is only a net against a missed wake).
         scope.launch { androidx.compose.runtime.snapshotFlow { _activeDevice.value }.collect { refreshWake.trySend(Unit) } }
+        if (MyspotiRuntime.isStarted) scope.launch {
+            MyspotiRuntime.spotify.player.playsElsewhere.collect { elsewhere ->
+                if (elsewhere != (_activeDevice.value != null)) refreshDevice()
+            }
+        }
         scope.launch {
             var lastRead = 0L
             while (true) {
@@ -592,8 +592,15 @@ object SongPlayer {
                     kotlinx.coroutines.withTimeoutOrNull(IDLE_WAKE_MS) { refreshWake.receive() }
                     continue
                 }
+                if (_activeDevice.value != null && !com.music.spotui.data.PlaybackVisibility.state.value.visible) {
+                    kotlinx.coroutines.flow.combine(
+                        androidx.compose.runtime.snapshotFlow { _activeDevice.value == null },
+                        com.music.spotui.data.PlaybackVisibility.state,
+                    ) { local, presentation -> local || presentation.visible }.first { it }
+                }
                 kotlinx.coroutines.delay(REMOTE_REFRESH_MS)
                 val remote = _activeDevice.value != null
+                if (remote && !com.music.spotui.data.PlaybackVisibility.state.value.visible) continue
                 if (!remote && !PlaybackService.isRunning) continue
                 // No page up (a music account other than Spotify loads it only when used): a read
                 // here would load it for nothing.
@@ -601,11 +608,7 @@ object SongPlayer {
                 val now = SystemClock.elapsedRealtime()
                 val overdue = playing && !isBuffering && durationMs > 0 &&
                     positionMs + (now - positionAt) > durationMs + SONG_END_GRACE_MS
-                val every = when {
-                    !remote -> LOCAL_REFRESH_MS
-                    AppForeground.inForeground -> REMOTE_REFRESH_MS
-                    else -> REMOTE_BACKGROUND_REFRESH_MS
-                }
+                val every = if (remote) REMOTE_REFRESH_MS else LOCAL_REFRESH_MS
                 if (!overdue && now - lastRead < every) continue
                 lastRead = now
                 // The queue only with a new song: it is tens of KB of JSON, and it moves with the song.
@@ -908,6 +911,7 @@ object SongPlayer {
         sessionGen.incrementAndGet()
         transportGenFlow.value = transportGen.incrementAndGet()
         runningTransport?.cancel()
+        transferAfterAd.cancel()
         pendingTrackId = null
         pendingItemUri = null
         pendingUntil = 0L
@@ -1253,7 +1257,7 @@ object SongPlayer {
         if (!trackChanged && library[uri] == null) refreshCurrentLiked(fromState = true)
         if (trackChanged) {
             refreshCurrentLiked()
-            refreshDevice()
+            if (com.music.spotui.data.PlaybackVisibility.state.value.visible) refreshDevice()
             // The engine moved on by itself from a song no extension had: the new one is asked there.
             if (mixed == null && playing && !adState.value) main.post {
                 if (_nowPlaying.value.uri == uri) backToExtensions(song, leftId, upcomingSongs(song)) { intendPlaying(); playing = true; transport { api.player.resume() } }
@@ -1270,8 +1274,7 @@ object SongPlayer {
         if (clipsShown && !isBuffering && playing && mv.inForeground && (mv.wantVideo || mv.hasPlayerScreen) && song.spotifyTrackId.isNotBlank())
             com.music.spotui.video.MusicVideoController.prepare(song.spotifyTrackId, song.title, song.singer, durationMs)
         val lookups = app.myspoti.power.EnergySettings.state.value.policy.allowBackgroundLookups
-        // Lyrics are warmed in the background too (the next song's are there when it starts), but not on a metered network.
-        if (!isBuffering && playing && lookups && (mv.inForeground || !com.music.spotui.data.DataSaver.metered)) {
+        if (!isBuffering && playing && lookups && com.music.spotui.data.PlaybackVisibility.state.value.visible) {
             // The next song's once the playing one's are found: an extension answers one call at a time.
             com.music.spotui.data.api.LyricsApi.prefetch(lyricsTrack(song), then = _nowPlaying.value.next?.let { lyricsTrack(it) })
         }
@@ -2328,7 +2331,7 @@ object SongPlayer {
         }
         pushNotification(song.copy(coverUri = cover), liked)
         if (changed) refreshCurrentLiked()
-        if (com.music.spotui.video.MusicVideoController.inForeground && app.myspoti.power.EnergySettings.state.value.policy.allowBackgroundLookups)
+        if (com.music.spotui.data.PlaybackVisibility.state.value.visible && app.myspoti.power.EnergySettings.state.value.policy.allowBackgroundLookups)
             com.music.spotui.data.api.LyricsApi.prefetch(lyricsTrack(song))
     }
 
@@ -3317,11 +3320,19 @@ object SongPlayer {
     /** The device currently playing, when known and not this one. */
     val activeDevice: State<ConnectDevice?> get() = _activeDevice
 
-    private fun refreshDevice() {
+    private fun refreshDevice(force: Boolean = false) {
         if (isYouTube) return
         scope.launch {
-            runCatching { api.devices.refresh() }
-            if (isYouTube) return@launch
+            val route = connectTransferGeneration
+            if (connectTransferInFlight) return@launch
+            try {
+                MyspotiRuntime.spotify.devices.refresh(force)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (isYouTube || connectTransferInFlight || route != connectTransferGeneration) return@launch
             val active = api.devices.devices.value.firstOrNull { it.active }
             _activeDevice.value = active?.takeIf { !it.local }?.let { ConnectDevice(it.id, it.name, it.type, false, true) }
             // A negative volume is a device with a fixed one (Web Player: disable_volume): not 0 %.
@@ -3333,16 +3344,38 @@ object SongPlayer {
 
     /** Devices of the account, this phone first. */
     suspend fun devices(): List<ConnectDevice> {
-        // What the Web Player's own picker does when it opens: it asks Spotify to look for devices
-        // again. The answer is not known (no device test yet); bounded, and a page without it is fine.
-        kotlinx.coroutines.withTimeoutOrNull(DISCOVERY_WAIT_MS) { runCatching { MyspotiRuntime.spotify.raw.service("ConnectDiscoveryAPI", "startActiveDiscovery") } }
+        val route = connectTransferGeneration
         runCatching { api.devices.refresh() }
+        val spotify = MyspotiRuntime.spotify
+        val hasRemote = api.devices.devices.value.any { !it.local }
+        if (hasRemote) {
+            // Search in parallel with showing the paired receivers.
+            scope.launch { discoverConnectDevices(spotify) }
+        } else {
+            discoverConnectDevices(spotify)
+            runCatching { spotify.devices.refresh(force = true) }
+        }
         val list = api.devices.devices.value.map { ConnectDevice(it.id, it.name, it.type, it.local, it.active) }
             .sortedWith(compareByDescending<ConnectDevice> { it.isSelf }.thenBy { it.name })
-        _activeDevice.value = list.firstOrNull { it.isActive && !it.isSelf }
+        if (!connectTransferInFlight && route == connectTransferGeneration) {
+            _activeDevice.value = list.firstOrNull { it.isActive && !it.isSelf }
+            PlaybackService.setPlaybackDevice(_activeDevice.value != null, remoteVolume)
+        }
         // Kinds only (no names or ids): a report that says "no speaker" shows whether Spotify listed one.
         app.myspoti.host.android.Logbook.log("connect: picker lists ${list.size} devices (${list.joinToString { it.type.lowercase() }})")
         return list
+    }
+
+    private suspend fun discoverConnectDevices(spotify: app.myspoti.spotify.SpotifyApi) {
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(DISCOVERY_WAIT_MS) {
+                spotify.raw.service("ConnectDiscoveryAPI", "startActiveDiscovery")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Some versions of the Web Player do not expose active discovery.
+        }
     }
 
     /**
@@ -3383,6 +3416,8 @@ object SongPlayer {
     @Volatile private var devicesFreshUntil = 0L
 
     private suspend fun takeBackPlayback() {
+        val known = _activeDevice.value
+        if (known != null && known.id == chosenRemote) return
         // With the engine on, its own cluster says who plays: no device list read from the page.
         // Not started (nothing known of the account's devices): the device list is read as before.
         val engineOn = NativeAudio.on && NativeAudio.current.value != null
@@ -3462,6 +3497,9 @@ object SongPlayer {
         }
     }
 
+    private var connectTransferGeneration = 0
+    private var connectTransferInFlight = false
+
     /** A transfer asked during an ad waits for its end (the page refuses commands meanwhile). */
     private val transferAfterAd by lazy {
         app.myspoti.spotify.TransferAfterAd(scope, MyspotiRuntime.spotify.player.adPlaying, log = { app.myspoti.host.android.Logbook.log("connect: $it") })
@@ -3474,7 +3512,12 @@ object SongPlayer {
     fun transferTo(device: ConnectDevice) {
         if (isYouTube) return
         Haptics.confirm()
-        if (!MyspotiRuntime.isStarted) { transferNow(device); return }
+        if (!MyspotiRuntime.isStarted) return
+        if (LocalPlayer.active.value || device.id == _activeDevice.value?.id) {
+            transferAfterAd.cancel()
+            transferNow(device)
+            return
+        }
         if (transferAfterAd.run(device.name) { transferNow(device) }) main.post {
             android.widget.Toast.makeText(Graph.app, Graph.app.getString(app.myspoti.engine.R.string.connect_after_ad, device.name), android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -3482,49 +3525,65 @@ object SongPlayer {
 
     private fun transferNow(device: ConnectDevice) {
         if (isYouTube) return
-        if (!device.isSelf) leaveMixedQueue()
-        chosenRemote = if (device.isSelf) null else device.id
-        _activeDevice.value = if (device.isSelf) null else device
-        // A downloaded or streamed song plays in Myspoti's own player, which no other device can
-        // reach: the device gets the same Spotify song, list and place, played by Spotify.
-        val trackId = currentTrackId
-        if (!device.isSelf && LocalPlayer.active.value && trackId.isNotBlank()) {
-            val track = SPOTIFY_TRACK_PREFIX + trackId
-            val context = LocalPlayer.contextUri.ifBlank { track }
-            val at = LocalPlayer.position()
-            val wasPlaying = LocalPlayer.isPlaying()
-            Log.i(TAG, "local song to ${device.name}: $track in $context at $at ms")
-            AccountSync.listen.leaving(device.name)
-            LocalPlayer.stop()
-            command(onFailure = { transferFailed(device) }) {
-                api.devices.transfer(device.id)
-                api.player.play(context, trackUri = track.takeIf { it != context }, positionMs = at)
-                if (!wasPlaying) api.player.pause()
-                else com.music.spotui.connect.SonosLocal.afterTransfer(device.id, device.name, true)
-            }
-            return
-        }
-        val wanted = isPlaying()
-        command(onFailure = { transferFailed(device) }) {
-            if (device.isSelf) api.devices.pullHere() else {
-                api.devices.transfer(device.id)
-                // A Sonos may take the song and stay paused: its own play is pressed then.
-                com.music.spotui.connect.SonosLocal.afterTransfer(device.id, device.name, wanted)
+        val route = ++connectTransferGeneration
+        val session = sessionGen.get()
+        scope.launch {
+            transportLock.withLock {
+                if (isYouTube || route != connectTransferGeneration || session != sessionGen.get()) return@withLock
+                val previous = _activeDevice.value
+                val previousChoice = chosenRemote
+                val local = !device.isSelf && LocalPlayer.active.value && currentTrackId.isNotBlank()
+                val track = SPOTIFY_TRACK_PREFIX + currentTrackId
+                val context = if (local) LocalPlayer.contextUri.ifBlank { track } else track
+                val position = if (local) LocalPlayer.position() else 0L
+                val wanted = isPlaying()
+                connectTransferInFlight = true
+                try {
+                    kotlinx.coroutines.withTimeout(TRANSPORT_TIMEOUT_MS) {
+                        if (device.isSelf) {
+                            api.devices.pullHere()
+                        } else if (previous?.id != device.id || local) {
+                            api.devices.transfer(device.id, play = wanted && !local)
+                        }
+                        if (session != sessionGen.get()) return@withTimeout
+                        if (!device.isSelf) leaveMixedQueue()
+                        chosenRemote = device.id.takeUnless { device.isSelf }
+                        _activeDevice.value = device.takeUnless { it.isSelf }
+                        PlaybackService.setPlaybackDevice(_activeDevice.value != null, remoteVolume)
+                        if (local) {
+                            AccountSync.listen.leaving(device.name)
+                            LocalPlayer.stop()
+                            api.player.play(context, trackUri = track.takeIf { it != context }, positionMs = position)
+                            if (!wanted) api.player.pause()
+                        }
+                    }
+                    if (!device.isSelf && route == connectTransferGeneration && session == sessionGen.get()) {
+                        scope.launch { com.music.spotui.connect.SonosLocal.afterTransfer(device.id, device.name, wanted) }
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    transferFailed(device, route, session, previous, previousChoice)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "transfer failed", e)
+                    transferFailed(device, route, session, previous, previousChoice)
+                } finally {
+                    connectTransferInFlight = false
+                    devicesFreshUntil = 0L
+                }
             }
         }
     }
 
-    /**
-     * A transfer Spotify did not take (no such device any more, a speaker that went to sleep, a
-     * refusal): the picker had already shown the device as playing, and the app went on driving a
-     * device that plays nothing. Back on this phone, and the person is told.
-     */
-    private fun transferFailed(device: ConnectDevice) {
-        if (device.isSelf || chosenRemote != device.id) return
-        chosenRemote = null
-        _activeDevice.value = null
-        main.post {
-            android.widget.Toast.makeText(Graph.app, Graph.app.getString(app.myspoti.engine.R.string.cast_failed, device.name), android.widget.Toast.LENGTH_LONG).show()
+    private fun transferFailed(device: ConnectDevice, route: Int, session: Int, previous: ConnectDevice?, previousChoice: String?) {
+        if (route != connectTransferGeneration || session != sessionGen.get()) return
+        chosenRemote = previousChoice
+        _activeDevice.value = previous
+        PlaybackService.setPlaybackDevice(previous != null, remoteVolume)
+        android.widget.Toast.makeText(Graph.app, Graph.app.getString(app.myspoti.engine.R.string.cast_failed, device.name), android.widget.Toast.LENGTH_LONG).show()
+        scope.launch {
+            // Let the transfer release its lock before reading back a partially applied handoff.
+            transportLock.withLock { refreshDevice(force = true) }
         }
     }
 

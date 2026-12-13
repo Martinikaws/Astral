@@ -521,6 +521,7 @@ fun SettingsScreen(navController: NavController) {
             )
             LookRow()
             SpicyThemeRow()
+            PerformanceModeRow()
             OrientationRow()
             LanguageRow()
             }
@@ -1451,4 +1452,47 @@ internal fun shareDiagnosticReport(context: android.content.Context, file: java.
         send.putExtra(android.content.Intent.EXTRA_TEXT, "Astral diagnostic report: ${file.absolutePath}")
     }
     context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+@Composable
+private fun PerformanceModeRow() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    remember(ctx) { com.music.spotui.ui.components.PerformanceSettings.init(ctx); true }
+    val current by com.music.spotui.ui.components.PerformanceSettings.override.collectAsStateWithLifecycle()
+    val activeTier = com.music.spotui.ui.components.LocalPerformanceTier.current
+    val tierLabel = when (activeTier) {
+        com.music.spotui.ui.components.PerformanceTier.HIGH -> "High"
+        com.music.spotui.ui.components.PerformanceTier.MEDIUM -> "Medium"
+        com.music.spotui.ui.components.PerformanceTier.LOW -> "Low"
+    }
+    val autoLabel = if (current == com.music.spotui.ui.components.PerformanceOverride.AUTO) {
+        "Auto ($tierLabel)"
+    } else {
+        "Auto"
+    }
+    val options = remember(autoLabel) {
+        listOf(
+            Triple(
+                com.music.spotui.ui.components.PerformanceOverride.AUTO,
+                autoLabel,
+                "Adjusts effects on low-RAM or hot devices",
+            ),
+            Triple(
+                com.music.spotui.ui.components.PerformanceOverride.FULL,
+                "Full",
+                "All blurs and animations",
+            ),
+            Triple(
+                com.music.spotui.ui.components.PerformanceOverride.REDUCED,
+                "Reduced",
+                "Use fewer animations and less blur",
+            ),
+        )
+    }
+    RadioOptionGroup(
+        title = "Visual performance",
+        current = current,
+        options = options,
+        onSelect = { com.music.spotui.ui.components.PerformanceSettings.setOverride(ctx, it) },
+    )
 }

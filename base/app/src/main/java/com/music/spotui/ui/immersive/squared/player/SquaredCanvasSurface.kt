@@ -32,14 +32,15 @@ fun CanvasSurface(
     onFrameVisible: (Boolean) -> Unit = {},
     onTone: (List<Color>) -> Unit = {},
 ) {
+    val tier = com.music.spotui.ui.components.LocalPerformanceTier.current
     SquaredLoopVideo(
         url = url,
         layout = R.layout.squared_canvas_surface,
         playing = isPlaying,
         modifier = modifier,
         onFrameVisible = onFrameVisible,
-        sampleEveryMs = TONE_INTERVAL_MS,
-        sampleFrame = { view ->
+        sampleEveryMs = if (tier == com.music.spotui.ui.components.PerformanceTier.MEDIUM) TONE_INTERVAL_MS * 2 else TONE_INTERVAL_MS,
+        sampleFrame = if (tier == com.music.spotui.ui.components.PerformanceTier.LOW) null else { view ->
             view.copyFrame(TONE_SAMPLE, TONE_SAMPLE)?.let { frame ->
                 try {
                     val columns = withContext(Dispatchers.Default) { frame.footColumns() }

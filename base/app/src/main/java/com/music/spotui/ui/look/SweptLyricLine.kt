@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.components.LocalPerformanceTier
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -65,10 +66,6 @@ private fun isRtl(text: String): Boolean {
     }
     return rtlCount > ltrCount
 }
-
-/** Whether this text should align to the right end of its box. */
-private fun alignsRight(text: String, alignEnd: Boolean, laneLocked: Boolean): Boolean =
-    if (laneLocked) alignEnd else isRtl(text)
 
 /** How far back the part of the playing line that hasn't been sung yet is held. */
 const val UNSUNG_ALPHA = 0.38f
@@ -278,6 +275,12 @@ fun SweptLyricLine(
     /** Applied to the main text itself (its own bounds), so draw/placement math shares its origin. */
     textModifier: Modifier = Modifier,
 ) {
+    val tier = LocalPerformanceTier.current
+    val allowGlowLayer = tier.allowSweptGlowLayer
+    val allowLetterGrow = tier.allowSweptLetterGrow
+    val effectiveRise = rise && tier.allowSweptWordRise
+    val effectiveFeather = feather && tier.allowOffscreenFadeEdges
+
     var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
 
     // Filled in and read back a letter at a time inside the draw lambdas, and
@@ -313,7 +316,7 @@ fun SweptLyricLine(
     val room = if (glowRoom > 0.dp) Modifier.padding(glowRoom) else Modifier
 
     val riseAgainst: (Modifier) -> Modifier = { inner ->
-        if (!rise) {
+        if (!effectiveRise) {
             inner
         } else {
             Modifier
@@ -329,6 +332,7 @@ fun SweptLyricLine(
                             inset = glowRoom.toPx(),
                             peak = WORD_RISE.toPx(),
                             growth = growth,
+                            allowLetterGrow = allowLetterGrow,
                         )
                     }
                 }
@@ -349,7 +353,7 @@ fun SweptLyricLine(
                 } else {
                     line.revealedChars(position)
                 }
-                sweepTo(it, revealed, line.sweepSpans, feather)
+                sweepTo(it, revealed, line.sweepSpans, effectiveFeather)
             }
         }
     }
@@ -365,12 +369,13 @@ fun SweptLyricLine(
                 peak = WORD_RISE.toPx(),
                 glowColor = glowColor,
                 glowAlpha = glowAlpha,
-                blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                blurSupported = allowGlowLayer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
             )
         }
     } else Modifier
 
-    val right = alignsRight(line.text, alignEnd, laneLocked)
+    val rtl = remember(line.text) { isRtl(line.text) }
+    val right = if (laneLocked) alignEnd else rtl
     Box(
         modifier,
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
@@ -387,7 +392,7 @@ fun SweptLyricLine(
             },
             modifier = textModifier.then(auraModifier).then(riseAgainst(room)),
         )
-        if (glowAlpha > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (allowGlowLayer && glowAlpha > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Text(
                 text = line.text,
                 style = style,
@@ -423,7 +428,7 @@ fun SweptLyricLine(
             modifier = riseAgainst(
                 Modifier
                     .graphicsLayer {
-                        compositingStrategy = if (feather) {
+                        compositingStrategy = if (effectiveFeather) {
                             CompositingStrategy.Offscreen
                         } else {
                             CompositingStrategy.Auto
@@ -540,12 +545,13 @@ private fun ContentDrawScope.glowGrown(
         return
     }
 
-    val growingIndices = if (line.isGrowing(positionMs)) {
-        line.growingWords.filter { positionMs in it.startMs..it.restsAtMs }.map { it.index }.toSet()
-    } else emptySet()
+    val hasGrowing = line.isGrowing(positionMs)
 
     for (i in line.words.indices) {
-        if (i in growingIndices) continue
+        if (hasGrowing) {
+            val growing = line.growingAt(i)
+            if (growing != null && positionMs in growing.startMs..growing.restsAtMs) continue
+        }
         val w = line.words[i]
         val lift = springWordLift(w, positionMs)
         if (positionMs < w.startMs && lift <= 0.01f) continue
@@ -587,7 +593,7 @@ private fun ContentDrawScope.glowGrown(
             }
         }
     }
-    if (growingIndices.isEmpty()) return
+    if (!hasGrowing) return
     val em = layout.layoutInput.style.fontSize.toPx()
     for (word in line.growingWords) {
         if (positionMs < word.startMs || positionMs > word.restsAtMs) continue
@@ -642,6 +648,7 @@ private fun ContentDrawScope.riseWith(
     inset: Float,
     peak: Float,
     growth: CharGrowth,
+    allowLetterGrow: Boolean = true,
 ) {
     if (!line.isLifted(positionMs)) {
         drawContent()
@@ -660,7 +667,11 @@ private fun ContentDrawScope.riseWith(
             val start = maxOf(span.first, lineStart)
             val end = minOf(span.last + 1, lineEnd)
             if (start >= end) continue
-            val held = line.growingAt(index)?.takeIf { positionMs in it.startMs..it.restsAtMs }
+            val held = if (allowLetterGrow) {
+                line.growingAt(index)?.takeIf { positionMs in it.startMs..it.restsAtMs }
+            } else {
+                null
+            }
             val word = line.words[index]
             val lift = springWordLift(word, positionMs)
             if (held == null && lift <= 0.01f) continue

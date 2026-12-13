@@ -21,6 +21,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import app.myspoti.engine.R
 import com.music.spotui.automix.AutoMix
@@ -51,10 +54,13 @@ import java.util.Locale
 @Composable
 fun StatsForNerdsSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val sections by produceState(emptyList<NerdSection>()) {
-        while (true) {
-            value = NerdStats.read(context)
-            delay(1_000L)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sections by produceState(emptyList<NerdSection>(), context, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = NerdStats.read(context)
+                delay(1_000L)
+            }
         }
     }
     LookSheet(onDismissRequest = onDismiss, containerColor = tone(0xFF282828)) {

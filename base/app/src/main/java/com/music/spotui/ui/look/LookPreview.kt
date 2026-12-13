@@ -87,6 +87,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.myspoti.engine.R
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.ui.theme.AppSans
@@ -136,16 +139,19 @@ class DemoClock(startMs: Long) {
 @Composable
 fun rememberDemoClock(running: Boolean): DemoClock {
     val clock = remember { DemoClock(0L) }
-    LaunchedEffect(running) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(running, lifecycle) {
         if (!running) return@LaunchedEffect
-        var last = -1L
-        var nanos = clock.t.longValue * 1_000_000L
-        while (true) withFrameNanos { now ->
-            if (last >= 0) {
-                nanos = (nanos + (now - last)) % (DemoScript.LOOP_MS * 1_000_000L)
-                clock.set(nanos / 1_000_000L)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var last = -1L
+            var nanos = clock.t.longValue * 1_000_000L
+            while (true) withFrameNanos { now ->
+                if (last >= 0) {
+                    nanos = (nanos + (now - last)) % (DemoScript.LOOP_MS * 1_000_000L)
+                    clock.set(nanos / 1_000_000L)
+                }
+                last = now
             }
-            last = now
         }
     }
     return clock

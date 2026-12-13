@@ -88,6 +88,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.rememberNavController
 import app.myspoti.engine.R
 import com.music.spotui.ui.components.ArtistChooser
@@ -148,11 +151,14 @@ internal fun TvPlayerScreen(
 
     var chromeVisible by remember { mutableStateOf(true) }
     var lastNavMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(chromeVisible, lastNavMs, state.playing) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, chromeVisible, lastNavMs, state.playing) {
         if (!chromeVisible || !state.playing) return@LaunchedEffect
-        while (isActive) {
-            delay(500)
-            if (System.currentTimeMillis() - lastNavMs > CHROME_HIDE_MS) { chromeVisible = false; break }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(500)
+                if (System.currentTimeMillis() - lastNavMs > CHROME_HIDE_MS) { chromeVisible = false; break }
+            }
         }
     }
     // Into idle slowly, back at once: the controls are there the moment the remote is touched.
@@ -284,7 +290,15 @@ private fun TvTransport(state: ImmersivePlayerState, actions: ImmersivePlayerAct
 @Composable
 private fun TvSeekBar(state: ImmersivePlayerState, actions: ImmersivePlayerActions, modifier: Modifier) {
     var positionMs by remember { mutableLongStateOf(state.positionMs()) }
-    LaunchedEffect(state.positionMs) { while (isActive) withFrameMillis { positionMs = state.positionMs() } }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, state.positionMs) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                positionMs = state.positionMs()
+                delay(50L)
+            }
+        }
+    }
     val duration = state.durationMs.coerceAtLeast(1L)
     var focused by remember { mutableStateOf(false) }
     val f by animateFloatAsState(if (focused) 1f else 0f, tween(150), label = "seekFocus")
@@ -330,9 +344,12 @@ private fun TvSeekBar(state: ImmersivePlayerState, actions: ImmersivePlayerActio
 @Composable
 private fun TvClock(modifier: Modifier) {
     var text by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
         val fmt = DateFormat.getTimeInstance(DateFormat.SHORT)
-        while (isActive) { text = fmt.format(Date()); delay(1_000) }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) { text = fmt.format(Date()); delay(1_000) }
+        }
     }
     Text(text, modifier, style = TextStyle(fontSize = 17.sp, color = Color(0xCCFFFFFF), shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 8f)))
 }

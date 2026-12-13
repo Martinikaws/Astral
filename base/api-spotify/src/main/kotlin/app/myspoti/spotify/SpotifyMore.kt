@@ -498,35 +498,66 @@ class SpotifyTrackExtras(private val gql: Gql, private val bridge: Bridge, priva
     }
 }
 
-class SpotifyDevices(private val bridge: Bridge, private val http: SpotifyHttp? = null) : Devices {
+class SpotifyDevices(
+    private val bridge: Bridge,
+    private val http: SpotifyHttp? = null,
+    private val routeChanged: (Boolean) -> Unit = {},
+) : Devices {
     /** A device id that is this app too (the native engine's, see [AccountAudio.deviceId]); null: none. */
     @Volatile var ownDeviceId: () -> String? = { null }
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     override val devices: StateFlow<List<Device>> = _devices
+    private val snapshotLock = Any()
+    private var routeRevision = 0
 
-    override suspend fun refresh() {
+    override suspend fun refresh() = refresh(force = false)
+
+    suspend fun refresh(force: Boolean) {
+        val revision = synchronized(snapshotLock) { routeRevision }
+        val result = if (force) bridge.service("ConnectDevicesAPI", "getDevices", JsonPrimitive(true))
+            else bridge.service("ConnectDevicesAPI", "getDevices")
         val own = ownDeviceId()
-        _devices.value = (bridge.service("ConnectDevicesAPI", "getDevices") as? JsonArray).orEmpty().mapNotNull { d ->
+        val snapshot = (result as? JsonArray).orEmpty().mapNotNull { d ->
+            val id = d.str("id") ?: return@mapNotNull null
             Device(
-                id = d.str("id") ?: return@mapNotNull null,
+                id = id,
                 name = d.str("name") ?: "",
                 type = d.str("type") ?: "unknown",
                 active = d.bool("isActive") ?: false,
                 volume = d.double("volume"),
-                local = d.bool("isLocal") ?: false || (own != null && d.str("id") == own),
+                local = d.bool("isLocal") == true || id == own,
             )
+        }
+        synchronized(snapshotLock) {
+            if (routeRevision == revision) _devices.value = snapshot
         }
     }
 
     override suspend fun transfer(deviceId: String, play: Boolean) {
         bridge.service("ConnectTransferAPI", "transferPlayback", JsonPrimitive(deviceId), json(mapOf("playOnTransfer" to play)))
-        // The transfer is done: a list that cannot be read now is not a failed transfer.
-        runCatching { refresh() }
+        val target = _devices.value.firstOrNull { it.id == deviceId }
+        markActive(deviceId)
+        routeChanged(deviceId != ownDeviceId() && target?.local != true)
     }
 
     override suspend fun pullHere() {
         bridge.service("ConnectTransferAPI", "pullToLocalDevice", json(mapOf<String, Any>()))
-        refresh()
+        markActive(_devices.value.firstOrNull { it.local }?.id)
+        routeChanged(false)
+    }
+
+    private fun markActive(id: String?) {
+        synchronized(snapshotLock) {
+            routeRevision++
+            _devices.value = _devices.value.map { it.copy(active = it.id == id) }
+        }
+    }
+
+    internal fun forget() {
+        synchronized(snapshotLock) {
+            routeRevision++
+            _devices.value = emptyList()
+        }
     }
 
     /**

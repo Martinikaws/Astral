@@ -62,10 +62,14 @@ class SpotifyApi(
     override val podcasts = SpotifyPodcasts(gql, bridge, this.http)
     override val users = SpotifyUsers(gql, bridge, this.http)
     override val extras = SpotifyTrackExtras(gql, bridge, this.http)
-    override val devices = SpotifyDevices(bridge, this.http)
+    override val devices = SpotifyDevices(bridge, this.http, player::onConnectTransfer)
     override val jam = SpotifyJam(bridge, this.http)
 
-    init { player.inJam = { jam.member }; player.inJamSession = { jam.session.value != null } }
+    init {
+        player.inJam = { jam.member }
+        player.inJamSession = { jam.session.value != null }
+        player.externalDeviceActive = { devices.devices.value.any { it.active && !it.local } }
+    }
     override val blends = SpotifyBlends(this.http)
     override val recents = SpotifyRecents(gql)
     override val mix = SpotifyMix(this.http)
@@ -120,6 +124,8 @@ class SpotifyApi(
      */
     suspend fun forgetAccount() {
         allowInitialStoredToken = false
+        devices.forget()
+        player.forgetConnectTransfer()
         http.forgetWebToken()
         users.forgetUsername()
         jam.forgetSession()
@@ -128,6 +134,7 @@ class SpotifyApi(
     /** The host calls this when a Web Player page load starts (reload, renderer back). */
     fun onPageStarting() {
         if (pageStarts.incrementAndGet() > 1) allowInitialStoredToken = false
+        devices.forget()
         bridge.pageGone()
     }
 

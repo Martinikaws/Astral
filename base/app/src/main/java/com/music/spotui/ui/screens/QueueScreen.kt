@@ -99,11 +99,12 @@ fun QueueScreen(navController: NavController) {
     LaunchedEffect(q) { removed.clear() }
 
     val rows = remember(q, removed.toList()) {
+        val removedSet = if (removed.isEmpty()) emptySet() else removed.toHashSet()
         val all = q.queued.map { it to true } + q.nextUp.map { it to false }
         val keys = queueKeys(all.map { it.first })
         all.mapIndexedNotNull { i, (item, queued) ->
             val k = keys[i]
-            if (k in removed) null else ClassicQueueRow(k, item, queued)
+            if (k in removedSet) null else ClassicQueueRow(k, item, queued)
         }
     }
     val baseOrder = remember(rows) {
@@ -202,15 +203,19 @@ fun QueueScreen(navController: NavController) {
                 .navigationBarsPadding()
         ) {
             q.current?.let {
-                item(key = "now") {
+                item(key = "now", contentType = "now_playing") {
                     QueueHeader(stringResource(R.string.default_notification_channel_name))
                     QueueRow(song = it, highlight = true, onClick = {})
                 }
             }
             if (queuedKeys.isNotEmpty()) {
-                item(key = "heading-queued") { QueueHeader(stringResource(R.string.next_in_queue), animatedRow()) }
+                item(key = "heading-queued", contentType = "header") { QueueHeader(stringResource(R.string.next_in_queue), animatedRow()) }
             }
-            items(order, key = { it }) { k ->
+            items(
+                order,
+                key = { it },
+                contentType = { k -> if (k == CLASSIC_HEADING_NEXT) "header" else "queue_item" },
+            ) { k ->
                 if (k == CLASSIC_HEADING_NEXT) {
                     ReorderableItem(reorder, key = k, enabled = false) {
                         QueueHeader(stringResource(R.string.next_up), animatedRow())

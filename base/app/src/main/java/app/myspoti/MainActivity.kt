@@ -417,15 +417,28 @@ class MainActivity : AppCompatActivity() {
         handle(intent)
     }
 
-    // The clip player follows the app on screen: paused with its side jobs in the background.
+    private var stopPlaybackVisibility: (() -> Unit)? = null
+
     override fun onStart() {
         // Dev builds only: it woke two threads every half second while the app was on screen, for a
         // freeze report no one using the app reads (the beta too: "checks that run all the time for nothing").
         if (app.myspoti.engine.BuildConfig.DEBUG) app.myspoti.host.android.MainThreadWatch.start()
         super.onStart()
-        com.music.spotui.di.AppForeground.onForeground()
-        com.music.spotui.video.MusicVideoController.onForeground()
-        com.music.spotui.ui.components.CanvasPlayer.onForeground()
+        var effectsVisible: Boolean? = null
+        stopPlaybackVisibility = com.music.spotui.data.PlaybackVisibility.observe(this) { presentation ->
+            if (presentation.visible) com.music.spotui.di.AppForeground.onForeground()
+            else com.music.spotui.di.AppForeground.onBackground()
+            if (presentation.showEffects != effectsVisible) {
+                effectsVisible = presentation.showEffects
+                if (presentation.showEffects) {
+                    com.music.spotui.video.MusicVideoController.onForeground()
+                    com.music.spotui.ui.components.CanvasPlayer.onForeground()
+                } else {
+                    com.music.spotui.video.MusicVideoController.onBackground()
+                    com.music.spotui.ui.components.CanvasPlayer.onBackground()
+                }
+            }
+        }
         // The song shown may have been liked or unliked in another app meanwhile.
         com.music.spotui.di.SongPlayer.refreshLikedIfStale()
         // Asked for over adb (TestControlReceiver's "screenon"): One UI ignores the huge
@@ -439,11 +452,8 @@ class MainActivity : AppCompatActivity() {
         // The sign-in is only in memory until the WebView saves it: leaving the app (and being swiped away) must not lose it.
         MyspotiRuntime.host.flushCookies()
         app.myspoti.host.android.MainThreadWatch.stop()
-        if (!isChangingConfigurations) {
-            com.music.spotui.di.AppForeground.onBackground()
-            com.music.spotui.video.MusicVideoController.onBackground()
-            com.music.spotui.ui.components.CanvasPlayer.onBackground()
-        }
+        stopPlaybackVisibility?.invoke()
+        stopPlaybackVisibility = null
     }
 
     override fun onDestroy() {

@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.Dp
 import com.bumptech.glide.Glide
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
+import com.music.spotui.ui.components.LocalPerformanceTier
 import com.music.spotui.ui.immersive.squared.warmArtworkColor
+import com.music.spotui.ui.look.rememberReduceMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -172,11 +174,13 @@ fun AmbientArtworkBackground(
     columns: List<Color> = emptyList(),
 ) {
     val context = LocalContext.current
+    val tier = LocalPerformanceTier.current
+    val reduceMotion = rememberReduceMotion()
     val powerManager = remember(context) {
         context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     }
     val isPowerSave = powerManager?.isPowerSaveMode == true
-    val effectiveMotion = motion && !isPowerSave
+    val effectiveMotion = motion && !isPowerSave && !reduceMotion && tier.allowAnimatedBackdrop
 
     // Which picture is showing, and which one is on its way out.
     //

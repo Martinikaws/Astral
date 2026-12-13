@@ -1,5 +1,9 @@
 package com.music.spotui.ui.screens
 
+
+
+
+
 import com.music.spotui.ui.components.secondaryClick
 import com.music.spotui.ui.look.lastPress
 import com.music.spotui.ui.look.tapTime
@@ -79,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.collectAsState
@@ -88,6 +93,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
@@ -156,6 +162,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.myspoti.power.EnergySettings
 import com.music.spotui.data.api.LyricsApi
@@ -175,6 +184,8 @@ import com.music.spotui.data.preferences.getLyricTranslateLang
 import com.music.spotui.data.preferences.isLyricsExtraSources
 import com.music.spotui.data.preferences.setLyricsExtraSources
 import com.music.spotui.di.SongPlayer
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.PerformanceTier
 import com.music.spotui.ui.components.StarryNightBackdrop
 import com.music.spotui.ui.components.rememberFrameClock
 import com.music.spotui.ui.components.shareLyricLines
@@ -195,6 +206,7 @@ import java.util.Locale
  */
 
 /** The three colours of a lyrics view: background, upcoming text, sung / current text. */
+@Immutable
 private data class LyricsPalette(val background: Color, val text: Color, val highlight: Color)
 
 private fun paletteFor(lyrics: Lyrics?, accent: Color): LyricsPalette {
@@ -358,21 +370,39 @@ private const val LYRICS_AWAKE_RECHECK_MS = 60_000L
 /** Frame-synced clock for [SweptLyricLine] in the Classic lyrics views. */
 @Composable
 private fun rememberLyricsClock(playing: Boolean, position: () -> Long): MutableLongState {
-    val clock = remember { mutableLongStateOf(position()) }
-    LaunchedEffect(playing) {
-        clock.longValue = position()
+    val latestPosition by rememberUpdatedState(position)
+    val clock = remember { mutableLongStateOf(latestPosition()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val fpsCap = LocalPerformanceTier.current.lyricsFpsCap
+    LaunchedEffect(playing, lifecycle, fpsCap) {
+        clock.longValue = latestPosition()
         if (!playing) return@LaunchedEffect
-        while (true) {
-            withFrameNanos { clock.longValue = position() }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val sleepMs = if (fpsCap < 60) (1000L / fpsCap - 4L).coerceAtLeast(0L) else 0L
+            while (true) {
+                withFrameNanos { clock.longValue = latestPosition() }
+                if (sleepMs > 0L) delay(sleepMs)
+            }
         }
     }
     return clock
+}
+
+private val lyricsBlurEffectCache = arrayOfNulls<BlurEffect>(64)
+
+private fun cachedLyricsBlurEffect(radiusPx: Float): BlurEffect? {
+    if (radiusPx <= 0.25f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val bucket = (radiusPx * 2f + 0.5f).toInt().coerceIn(1, lyricsBlurEffectCache.lastIndex)
+    return lyricsBlurEffectCache[bucket] ?: BlurEffect(bucket * 0.5f, bucket * 0.5f, TileMode.Decal).also {
+        lyricsBlurEffectCache[bucket] = it
+    }
 }
 
 private const val CLASSIC_STAGGER_STEPS = 4
 private const val CLASSIC_STAGGER_FRACTION = 0.065f
 
 /** Tracks a single spring scroll handover so rows can stagger softly behind the focal line. */
+@Immutable
 private class ClassicScrollRun(val id: Int, val delta: Float, val durationMs: Int)
 
 private fun isRtlText(text: String): Boolean {
@@ -643,19 +673,27 @@ private fun LyricLineText(
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 260f),
         label = "classicAlpha",
     )
+    val tier = LocalPerformanceTier.current
+    val allowBlur = tier.allowBlurEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val lineBlur by animateDpAsState(
-        targetValue = if (!isSynced || !depthFalloff || isActive || selected || browsing || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.dp else LINE_FALLOFF_BLUR[falloffStep],
+        targetValue = if (!isSynced || !depthFalloff || isActive || selected || browsing || !allowBlur) 0.dp else LINE_FALLOFF_BLUR[falloffStep],
         animationSpec = tween(220, easing = LYRIC_EASING),
         label = "classicBlur",
     )
     // Opposite-aligned duets: lead (voice 1 or null or 0) aligns left, voice 2 or > 1 aligns right.
     val isOppositeVoice = duet && (line.voice ?: 1) > 1
     val laneLocked = duet && (line.voice == null || line.voice >= 1)
-    val align = if (isOppositeVoice) TextAlign.End else if (!laneLocked && isRtlText(line.text)) TextAlign.End else TextAlign.Start
-    val originX = if (isOppositeVoice || (!laneLocked && isRtlText(line.text))) 1f else 0f
+    val rtlText = remember(line.text) { isRtlText(line.text) }
+    val align = if (isOppositeVoice) TextAlign.End else if (!laneLocked && rtlText) TextAlign.End else TextAlign.Start
+    val originX = if (isOppositeVoice || (!laneLocked && rtlText)) 1f else 0f
     val usesSwept = isSynced && clock != null && (line.words != null || swept.endMs > swept.timeMs)
     val roomDp = if (usesSwept && depthFalloff) GLOW_ROOM else 0.dp
-    val roomPx = with(LocalDensity.current) { roomDp.toPx() }
+    val density = LocalDensity.current
+    val roomPx = with(density) { roomDp.toPx() }
+    val dotPx = with(density) { 2.dp.toPx() }
+    val dashEffect = remember(dotPx) {
+        androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(0.01f, dotPx * 2.5f))
+    }
     val lineModifier = modifier
         .fillMaxWidth()
         .padding(
@@ -678,8 +716,7 @@ private fun LyricLineText(
                         )
                 }
             }
-            val r = lineBlur.toPx()
-            renderEffect = if (r > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BlurEffect(r, r, TileMode.Decal) else null
+            renderEffect = if (allowBlur) cachedLyricsBlurEffect(lineBlur.toPx()) else null
         }
         .drawBehind {
             if (picked > 0f) drawRoundRect(
@@ -701,17 +738,15 @@ private fun LyricLineText(
         )
     val underline = if (!annotated) Modifier else Modifier.drawBehind {
         val t = layout ?: return@drawBehind
-        val dot = 2.dp.toPx()
-        val effect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(0.01f, dot * 2.5f))
         for (r in 0 until t.lineCount) {
             val y = t.getLineBaseline(r) + roomPx + 5.dp.toPx()
             drawLine(
                 color.copy(alpha = color.alpha * 0.55f),
                 Offset(t.getLineLeft(r) + roomPx, y),
                 Offset(t.getLineRight(r) + roomPx, y),
-                strokeWidth = dot,
+                strokeWidth = dotPx,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                pathEffect = effect,
+                pathEffect = dashEffect,
             )
         }
     }
@@ -732,12 +767,14 @@ private fun LyricLineText(
             return@Column
         }
         if (usesSwept && clock != null) {
-            val baseStyle = androidx.compose.ui.text.TextStyle(
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.25f,
-                fontWeight = FontWeight.Bold,
-                textAlign = align,
-            )
+            val baseStyle = remember(fontSize, align) {
+                androidx.compose.ui.text.TextStyle(
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.25f,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = align,
+                )
+            }
             val dimAlpha by animateFloatAsState(
                 targetValue = when (state) {
                     -1 -> SUNG_ALPHA
@@ -781,13 +818,15 @@ private fun LyricLineText(
         // Under the line: smaller, italicized, softly tinted backing vocals, then romanization, then translation.
         if (!line.background.isNullOrBlank()) {
             val backingColor = lerp(color, glowColor, 0.42f).copy(alpha = color.alpha * 0.66f)
-            val backingStyle = androidx.compose.ui.text.TextStyle(
-                fontSize = (fontSize.value * 0.66f).sp,
-                lineHeight = (fontSize.value * 0.86f).sp,
-                fontWeight = FontWeight.Medium,
-                fontStyle = FontStyle.Italic,
-                textAlign = align,
-            )
+            val backingStyle = remember(fontSize, align) {
+                androidx.compose.ui.text.TextStyle(
+                    fontSize = (fontSize.value * 0.66f).sp,
+                    lineHeight = (fontSize.value * 0.86f).sp,
+                    fontWeight = FontWeight.Medium,
+                    fontStyle = FontStyle.Italic,
+                    textAlign = align,
+                )
+            }
             if (isSynced && clock != null && backingSwept != null) {
                 SweptLyricLine(
                     line = backingSwept,
@@ -859,6 +898,14 @@ private fun Modifier.revealIn(reveal: (() -> Float)?, start: Float, riseDp: Floa
         translationY = (1f - a) * riseDp.dp.toPx()
     }
 
+private val SPICY_BACKDROP_ANCHORS = arrayOf(
+    Offset(0.20f, 0.22f),
+    Offset(0.82f, 0.26f),
+    Offset(0.76f, 0.78f),
+    Offset(0.24f, 0.74f),
+)
+private val SPICY_BACKDROP_SPEEDS = floatArrayOf(1f, -0.75f, 0.85f, -1.1f)
+
 /**
  * Multi-blob slowly drifting Kawarp-style mesh backdrop extracted from the track's cover colors,
  * overridden by [SpicyThemePreset] when active, or layered gently over [StarryNightBackdrop]
@@ -874,8 +921,10 @@ private fun SpicyLyricsBackdrop(
     starryActive: Boolean,
     oledBlack: Boolean,
     reduceMotion: Boolean,
+    playing: Boolean,
     reveal: (() -> Float)?,
 ) {
+    val tier = LocalPerformanceTier.current
     val animatedColors = (0 until 4).map { idx ->
         animateColorAsState(
             targetValue = meshColors.getOrElse(idx) { baseColor },
@@ -889,12 +938,17 @@ private fun SpicyLyricsBackdrop(
         label = "kawarpBase",
     )
     // Kept as State and read inside the draw lambda so the drift does not recompose each frame.
-    val meshPhaseState = rememberInfiniteTransition(label = "spicyMesh").animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "meshPhase",
-    )
+    val animateBackdrop = !reduceMotion && tier.allowAnimatedBackdrop && playing
+    val meshPhaseState = if (animateBackdrop) {
+        rememberInfiniteTransition(label = "spicyMesh").animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "meshPhase",
+        )
+    } else {
+        null
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (starryActive) {
@@ -913,6 +967,11 @@ private fun SpicyLyricsBackdrop(
                     },
             )
             if (!customSpicy && !oledBlack && coverUri.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val blurDp = when (tier) {
+                    PerformanceTier.HIGH -> 68.dp
+                    PerformanceTier.MEDIUM -> 32.dp
+                    PerformanceTier.LOW -> 0.dp
+                }
                 GlideImage(
                     model = coverUri,
                     contentDescription = null,
@@ -920,10 +979,21 @@ private fun SpicyLyricsBackdrop(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = (if (reveal == null) 1f else (reveal() / 0.15f).coerceIn(0f, 1f)) * 0.22f
+                            val baseAlpha = if (tier == PerformanceTier.LOW) 0.14f else 0.22f
+                            alpha = (if (reveal == null) 1f else (reveal() / 0.15f).coerceIn(0f, 1f)) * baseAlpha
                         }
-                        .blur(68.dp),
+                        .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier),
                 )
+                if (tier == PerformanceTier.LOW) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                val a = if (reveal == null) 1f else (reveal() / 0.15f).coerceIn(0f, 1f)
+                                drawRect(Color.Black, alpha = 0.35f * a)
+                            },
+                    )
+                }
             }
         }
 
@@ -931,25 +1001,18 @@ private fun SpicyLyricsBackdrop(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val meshPhase = if (reduceMotion) 0f else meshPhaseState.value
+                    val meshPhase = meshPhaseState?.value ?: 0f
                     val a = if (reveal == null) 1f else (reveal() / 0.10f).coerceIn(0f, 1f)
                     val blobStrength = when {
                         oledBlack -> 0.14f
                         starryActive -> 0.24f
                         else -> 0.42f
                     }
-                    val anchors = arrayOf(
-                        Offset(0.20f, 0.22f),
-                        Offset(0.82f, 0.26f),
-                        Offset(0.76f, 0.78f),
-                        Offset(0.24f, 0.74f),
-                    )
-                    val speeds = floatArrayOf(1f, -0.75f, 0.85f, -1.1f)
                     for (i in 0 until 4) {
-                        val angle = meshPhase * speeds[i] + i * 1.55f
+                        val angle = meshPhase * SPICY_BACKDROP_SPEEDS[i] + i * 1.55f
                         val center = Offset(
-                            size.width * (anchors[i].x + 0.14f * cos(angle)),
-                            size.height * (anchors[i].y + 0.12f * sin(angle * 0.9f)),
+                            size.width * (SPICY_BACKDROP_ANCHORS[i].x + 0.14f * cos(angle)),
+                            size.height * (SPICY_BACKDROP_ANCHORS[i].y + 0.12f * sin(angle * 0.9f)),
                         )
                         val radius = size.maxDimension * (0.64f + 0.06f * (i % 2))
                         val alpha = blobStrength * (if (i % 2 == 0) 1f else 0.78f) * a
@@ -1080,8 +1143,6 @@ fun LyricsScreen(
     val meshBase = if (customSpicy) lerp(Color(spicyPreset.bgTopHex), Color(spicyPreset.bgBottomHex), 0.5f) else palette.background
 
     val playing = com.music.spotui.di.Graph.currentSongState.playingState.value
-    val position = rememberPosition(playing)
-    val clock = rememberLyricsClock(playing, position)
     val songDurationMs = SongPlayer.getDuration().coerceAtLeast(0L)
     KeepScreenOnForLyrics(playing && lyrics != null)
     val targetLanguage = getLyricTranslateLang(context).ifBlank { Locale.getDefault().language.ifBlank { "en" } }
@@ -1092,6 +1153,12 @@ fun LyricsScreen(
     // Lines picked to share: a long press on a line, or "Share lyrics" in the menu, starts it.
     val selecting by vm.selecting.collectAsState()
     val picked by vm.picked.collectAsState()
+    // The Spicy Lyrics renderer and its background preset, unless it is switched off in the background
+    // sheet, or a translation is shown or lines are being picked to share (the classic list carries those).
+    val useSpicy = spicy.renderer && !selecting && (state as? LyricsViewModel.State.Loaded)?.showTranslation != true &&
+        (lyrics == null || hasDrawableLines(lyrics))
+    val position = rememberPosition(playing)
+    val clock = rememberLyricsClock(playing && !useSpicy, position)
     androidx.activity.compose.BackHandler(enabled = selecting) { vm.stopSelecting() }
     DisposableEffect(Unit) { onDispose { vm.stopSelecting() } }
     val lang = com.music.spotui.ui.components.readerLanguage()
@@ -1111,10 +1178,6 @@ fun LyricsScreen(
             .fillMaxSize()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
     ) {
-        // The Spicy Lyrics renderer and its background preset, unless it is switched off in the background
-        // sheet, or a translation is shown or lines are being picked to share (the classic list carries those).
-        val useSpicy = spicy.renderer && !selecting && (state as? LyricsViewModel.State.Loaded)?.showTranslation != true &&
-            (lyrics == null || hasDrawableLines(lyrics))
         if (useSpicy) SpicyBackgroundLayer(
             coverUri = coverUri,
             artist = artist,
@@ -1130,6 +1193,7 @@ fun LyricsScreen(
             starryActive = starryActive,
             oledBlack = oledBlack,
             reduceMotion = reduceMotion,
+            playing = playing,
             reveal = reveal,
         )
         // "Canvas behind lyrics": the song's Canvas, cropped to fill, fades in over the Spicy background
@@ -1337,14 +1401,14 @@ fun LyricsScreen(
                         contentPadding = PaddingValues(hPad, 8.dp, hPad, 48.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (notes.isNotEmpty() && !hintSeen) item(key = "genius-hint") {
+                        if (notes.isNotEmpty() && !hintSeen) item(key = "genius-hint", contentType = "hint") {
                             Text(
                                 stringResource(R.string.lyrics_meaning_hint),
                                 color = palette.highlight.copy(alpha = 0.8f), fontSize = 13.sp,
                                 modifier = Modifier.padding(horizontal = GLOW_ROOM).padding(bottom = 8.dp).revealIn(reveal, 0.35f, 22f),
                             )
                         }
-                        if (!l.synced) item {
+                        if (!l.synced) item(key = "unsynced-notice", contentType = "notice") {
                             Text(
                                 stringResource(R.string.lyrics_fullscreen_unsynced),
                                 color = palette.highlight.copy(alpha = 0.8f),
@@ -1352,7 +1416,7 @@ fun LyricsScreen(
                                 modifier = Modifier.padding(horizontal = GLOW_ROOM).padding(bottom = 8.dp).revealIn(reveal, 0.35f, 22f),
                             )
                         }
-                        if (hasIntro && firstSung != null) item(key = "intro-countdown") {
+                        if (hasIntro && firstSung != null) item(key = "intro-countdown", contentType = "interlude") {
                             InterludeDots(
                                 startMs = 0L,
                                 endMs = firstSung.timeMs,
@@ -1364,7 +1428,7 @@ fun LyricsScreen(
                                 onTap = if (!selecting) ({ jumpTo(0L) }) else null,
                             )
                         }
-                        itemsIndexed(l.lines, key = { i, _ -> i }) { i, line ->
+                        itemsIndexed(l.lines, key = { i, _ -> i }, contentType = { _, _ -> "lyric-line" }) { i, line ->
                             val nextLineMs = l.lines.getOrNull(i + 1)?.timeMs
                             val dist = if (active < 0) 0 else abs(i - active)
                             Column {
@@ -1422,7 +1486,7 @@ fun LyricsScreen(
                             }
                         }
                         l.provider?.takeIf { it.isNotBlank() }?.let { p ->
-                            item(key = "provider-credit") {
+                            item(key = "provider-credit", contentType = "credit") {
                                 Text(
                                     "Lyrics by $p",
                                     color = palette.highlight.copy(alpha = 0.65f),
@@ -1678,7 +1742,7 @@ fun InlineLyrics(
     val state = vm.state.collectAsState().value
     val s = state as? LyricsViewModel.State.Loaded ?: return
     val l = s.lyrics
-    val palette = paletteFor(l, accentColor)
+    val palette = remember(l, accentColor) { paletteFor(l, accentColor) }
     val playing = com.music.spotui.di.Graph.currentSongState.playingState.value
     val position = rememberPosition(playing)
     val clock = rememberLyricsClock(playing, position)
@@ -1721,7 +1785,7 @@ fun InlineLyrics(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth().height(CARD_LINES_HEIGHT),
         ) {
-            itemsIndexed(l.lines, key = { i, _ -> i }) { i, line ->
+            itemsIndexed(l.lines, key = { i, _ -> i }, contentType = { _, _ -> "inline-lyric-line" }) { i, line ->
                 LyricLineText(
                     line = line,
                     state = lineState(l, i, active),

@@ -22,9 +22,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.look.rememberReduceMotion
 
 /** How far the mix ring and its glow reach outside the button they go round. */
 val MIX_RING_ROOM = 8.dp
@@ -52,40 +55,58 @@ fun Modifier.mixRing(
 ): Modifier {
     if (!on) return this
     val accent = color
-    val turn = rememberInfiniteTransition(label = "mixRing")
-    val angle by turn.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing)),
-        label = "mixRingAngle",
-    )
-    return this
-        .drawBehind {
-            val stroke = 3.dp.toPx()
-            val inset = -stroke * 1.4f
+    val tier = LocalPerformanceTier.current
+    val reduceMotion = rememberReduceMotion()
+    val animate = !reduceMotion && tier.allowAnimatedBackdrop
+    val angleState: State<Float>? = if (animate) {
+        val turn = rememberInfiniteTransition(label = "mixRing")
+        turn.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing)),
+            label = "mixRingAngle",
+        )
+    } else {
+        null
+    }
+    val matrix = remember { android.graphics.Matrix() }
+    return this.drawWithCache {
+        val stroke = 3.dp.toPx()
+        val inset = -stroke * 1.4f
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val dim = accent.copy(alpha = 0.15f).toArgb()
+        val shader = android.graphics.SweepGradient(
+            cx, cy, intArrayOf(dim, accent.toArgb(), dim), null,
+        )
+        val brush = androidx.compose.ui.graphics.ShaderBrush(shader)
+        val ringTopLeft = Offset(inset, inset)
+        val ringSize = Size(size.width - 2 * inset, size.height - 2 * inset)
+        val cornerRadius = CornerRadius(size.height)
+        val strokeStyle = Stroke(stroke)
+        val glowInset = 6.dp.toPx()
+        val glowTopLeft = Offset(-glowInset, -glowInset)
+        val glowSize = Size(size.width + 2 * glowInset, size.height + 2 * glowInset)
+        val glowColor = accent.copy(alpha = 0.22f)
+        onDrawBehind {
             // The light turns, the shape does not: the gradient is rotated
             // through the shader's own matrix, round the button's centre.
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val dim = accent.copy(alpha = 0.15f).toArgb()
-            val shader = android.graphics.SweepGradient(
-                cx, cy, intArrayOf(dim, accent.toArgb(), dim), null,
-            ).apply { setLocalMatrix(android.graphics.Matrix().apply { setRotate(angle, cx, cy) }) }
+            matrix.setRotate(angleState?.value ?: 0f, cx, cy)
+            shader.setLocalMatrix(matrix)
             drawRoundRect(
-                brush = androidx.compose.ui.graphics.ShaderBrush(shader),
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - 2 * inset, size.height - 2 * inset),
-                cornerRadius = CornerRadius(size.height),
-                style = Stroke(stroke),
+                brush = brush,
+                topLeft = ringTopLeft,
+                size = ringSize,
+                cornerRadius = cornerRadius,
+                style = strokeStyle,
             )
-        }
-        .drawBehind {
             // A soft glow under the ring, so it reads as light and not a line.
             drawRoundRect(
-                color = accent.copy(alpha = 0.22f),
-                topLeft = Offset(-6.dp.toPx(), -6.dp.toPx()),
-                size = Size(size.width + 12.dp.toPx(), size.height + 12.dp.toPx()),
-                cornerRadius = CornerRadius(size.height),
+                color = glowColor,
+                topLeft = glowTopLeft,
+                size = glowSize,
+                cornerRadius = cornerRadius,
             )
         }
+    }
 }

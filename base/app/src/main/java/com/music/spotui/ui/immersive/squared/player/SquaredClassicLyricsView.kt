@@ -44,8 +44,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.lerp
+import com.music.spotui.ui.components.LocalPerformanceTier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -74,6 +75,7 @@ fun ClassicLyricsView(
     showTranslation: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
+    val tier = LocalPerformanceTier.current
     val listState = remember(lyrics) { LazyListState() }
     // Read as a derived value, so only a change of line recomposes the list.
     val activeLine by remember(lyrics) {
@@ -105,21 +107,35 @@ fun ClassicLyricsView(
         contentPadding = PaddingValues(vertical = 48.dp),
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.15f to Color.Black,
-                        0.85f to Color.Black,
-                        1f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            },
+            .then(
+                if (tier.allowOffscreenFadeEdges) {
+                    Modifier
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithCache {
+                            val fadeBrush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.15f to Color.Black,
+                                0.85f to Color.Black,
+                                1f to Color.Transparent,
+                            )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = fadeBrush,
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        itemsIndexed(lyrics.lines) { index, line ->
+        itemsIndexed(
+            items = lyrics.lines,
+            key = { index, line -> "${index}_${line.startTimeMs ?: -1L}" },
+            contentType = { _, _ -> "classic_line" },
+        ) { index, line ->
             val sung = !lyrics.synced || index == activeLine
             val ink by animateColorAsState(
                 targetValue = if (sung) GlassInk else GlassInk.copy(alpha = 0.38f),

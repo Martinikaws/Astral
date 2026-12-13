@@ -6,8 +6,9 @@
 package com.music.spotui.ui.immersive.lyrics
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -18,6 +19,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.components.LocalPerformanceTier
 
 /**
  * Swallows whatever scroll the list itself didn't use, so a sheet or pager around it never
@@ -38,25 +40,27 @@ internal fun keepScrollInList(listState: LazyListState) = object : NestedScrollC
 }
 
 /** Softens the list where it meets the header and the controls. */
-internal fun Modifier.fadingEdges(): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val fade = 28.dp.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
+@Composable
+internal fun Modifier.fadingEdges(): Modifier {
+    if (!LocalPerformanceTier.current.allowOffscreenFadeEdges) return this
+    return this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithCache {
+            val fade = 28.dp.toPx()
+            val topBrush = Brush.verticalGradient(
                 colors = listOf(Color.Transparent, Color.Black),
                 startY = 0f,
                 endY = fade,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
+            )
+            val bottomBrush = Brush.verticalGradient(
                 colors = listOf(Color.Black, Color.Transparent),
                 startY = size.height - fade,
                 endY = size.height,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
-    }
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = topBrush, blendMode = BlendMode.DstIn)
+                drawRect(brush = bottomBrush, blendMode = BlendMode.DstIn)
+            }
+        }
+}

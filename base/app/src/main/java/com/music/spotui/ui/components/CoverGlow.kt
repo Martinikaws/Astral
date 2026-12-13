@@ -1,7 +1,6 @@
 package com.music.spotui.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.drawable.Drawable
+import android.util.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -10,16 +9,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -28,20 +25,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
 import com.music.spotui.di.COVER_DECODE_PX
 import com.music.spotui.ui.look.isSpotifusionLook
 import com.music.spotui.ui.look.rememberReduceMotion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a glow is drawn from: the cover's own colours and a pre-blurred padded copy of the cover. */
+/** What a glow is drawn from: a pre-blurred padded copy of the cover. */
 @Immutable
-class CoverGlowData(val colors: List<Color>, val copy: ImageBitmap)
+data class CoverGlowData(val copy: ImageBitmap)
+
+/** Bounded in-memory cache of pre-blurred glow bitmaps keyed by cover URL. */
+private val coverGlowCache = LruCache<String, ImageBitmap>(12)
 
 /** The side of the cover inside the padded glow bitmap (total size is `96 + 2 * 32 = 160` px). */
 private const val GLOW_COPY_PX = 96
@@ -59,48 +57,57 @@ fun coverGlowStrength(): Float =
     if (isSpotifusionLook()) 0.4f else 1f
 
 /**
- * The cover's glow data, null until its colours and pre-blurred halo bitmap are ready. The last
- * cover's glow stays until the next one is known, so a change crossfades from one to the other.
+ * The cover's glow data, null until its pre-blurred halo bitmap is ready (or when running in
+ * [PerformanceTier.LOW]). The last cover's glow stays until the next one is known, so a change
+ * crossfades from one to the other.
  */
 @Composable
 fun rememberCoverGlow(url: String?): CoverGlowData? {
+    if (LocalPerformanceTier.current == PerformanceTier.LOW) return null
     val context = LocalContext.current
-    var data by remember { mutableStateOf<CoverGlowData?>(null) }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(url) {
-        var job: Job? = null
-        val target = if (url.isNullOrBlank()) null else Glide.with(context.applicationContext)
+    val initial = remember(url) {
+        url?.takeIf { it.isNotBlank() }?.let { coverGlowCache.get(it) }?.let(::CoverGlowData)
+    }
+    var data by remember { mutableStateOf(initial) }
+    LaunchedEffect(url) {
+        if (url.isNullOrBlank()) {
+            data = null
+            return@LaunchedEffect
+        }
+        coverGlowCache.get(url)?.let { cached ->
+            data = CoverGlowData(cached)
+            return@LaunchedEffect
+        }
+        val appContext = context.applicationContext
+        val future = Glide.with(appContext)
             .asBitmap()
             .load(url)
             // Shares the COVER_DECODE_PX software cache entry with Palette/MeshGradient;
             // disallowHardwareConfig() allocates software bitmaps rather than reusing hardware decodes.
             .override(COVER_DECODE_PX, COVER_DECODE_PX)
             .disallowHardwareConfig()
-            .into(object : CustomTarget<Bitmap>() {
-                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                    // Glide owns and may recycle `resource` on clear; immediately copy into a newly
-                    // owned 160x160 padded ARGB_8888 bitmap before switching to Dispatchers.Default.
-                    val owned = createOwnedScaledCopy(resource, GLOW_COPY_PX, GLOW_COPY_PX, padPx = GLOW_PAD_PX)
-                    job?.cancel()
-                    job = scope.launch(Dispatchers.Default) {
-                        val blurred = rgbaBoxBlur3Pass(owned, GLOW_BLUR_RADIUS)
-                        owned.recycle()
-                        val copy = blurred.asImageBitmap()
-                        withContext(Dispatchers.Main) {
-                            if (isActive) data = CoverGlowData(emptyList(), copy)
-                        }
-                    }
-                }
-
-                override fun onLoadCleared(placeholder: Drawable?) = Unit
-
-                override fun onLoadFailed(errorDrawable: Drawable?) {
-                    job?.cancel()
-                    data = null
-                }
-            })
-        if (url.isNullOrBlank()) data = null
-        onDispose { job?.cancel(); target?.let { Glide.with(context.applicationContext).clear(it) } }
+            .submit()
+        val handle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) future.cancel(true)
+        }
+        try {
+            val resource = withContext(Dispatchers.IO) { future.get() }
+            val copy = withContext(Dispatchers.Default) {
+                val owned = createOwnedScaledCopy(resource, GLOW_COPY_PX, GLOW_COPY_PX, padPx = GLOW_PAD_PX)
+                val blurred = rgbaBoxBlur3Pass(owned, GLOW_BLUR_RADIUS)
+                owned.recycle()
+                blurred.asImageBitmap()
+            }
+            coverGlowCache.put(url, copy)
+            if (isActive) data = CoverGlowData(copy)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            if (isActive) data = null
+        } finally {
+            handle?.dispose()
+            runCatching { Glide.with(appContext).clear(future) }
+        }
     }
     return data
 }
@@ -113,6 +120,7 @@ fun rememberCoverGlow(url: String?): CoverGlowData? {
  */
 @Composable
 fun CoverGlow(url: String?, modifier: Modifier = Modifier, strength: Float = coverGlowStrength()) {
+    if (LocalPerformanceTier.current == PerformanceTier.LOW) return
     val glow = rememberCoverGlow(url)
     val reduce = rememberReduceMotion()
     Crossfade(

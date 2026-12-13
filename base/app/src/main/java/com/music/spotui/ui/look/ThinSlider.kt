@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.PerformanceTier
 import kotlinx.coroutines.delay
 
 /**
@@ -230,25 +233,31 @@ private const val LOADING_MIN_MS = 600L
 
 @Composable
 private fun LoadingSheen(height: Dp, color: Color) {
-    val transition = rememberInfiniteTransition(label = "loadingSheen")
-    val phase by transition.animateFloat(
-        initialValue = -SHEEN_BAND_FRACTION,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing),
-            // Reverses rather than restarting: a restart teleports the band
-            // back to the far edge every second, which is a hitch the eye
-            // catches each time. Ping-pong has no edge to fall off.
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "loadingSheenPhase",
-    )
+    val animate = !rememberReduceMotion() && LocalPerformanceTier.current != PerformanceTier.LOW
+    val phaseState: State<Float>? = if (animate) {
+        val transition = rememberInfiniteTransition(label = "loadingSheen")
+        transition.animateFloat(
+            initialValue = -SHEEN_BAND_FRACTION,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1000, easing = LinearEasing),
+                // Reverses rather than restarting: a restart teleports the band
+                // back to the far edge every second, which is a hitch the eye
+                // catches each time. Ping-pong has no edge to fall off.
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "loadingSheenPhase",
+        )
+    } else {
+        null
+    }
     Canvas(
         Modifier
             .fillMaxWidth()
             .height(height),
     ) {
         val band = size.width * SHEEN_BAND_FRACTION
+        val phase = phaseState?.value ?: ((1f - SHEEN_BAND_FRACTION) / 2f)
         val x = phase * size.width
         drawRoundRect(
             brush = Brush.horizontalGradient(

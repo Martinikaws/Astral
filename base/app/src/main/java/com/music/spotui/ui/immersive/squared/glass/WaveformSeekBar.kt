@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -174,8 +177,9 @@ fun ScrollingWaveformSeekBar(
  */
 @Composable
 fun rememberPlaybackFraction(player: Player, isPlaying: Boolean): State<Float> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val fraction = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(player, isPlaying) {
+    LaunchedEffect(player, isPlaying, lifecycle) {
         fun sample() {
             val duration = player.duration
             fraction.floatValue = if (duration > 0L) {
@@ -184,14 +188,16 @@ fun rememberPlaybackFraction(player: Player, isPlaying: Boolean): State<Float> {
                 0f
             }
         }
-        if (isPlaying) {
-            while (isActive) {
-                withFrameMillis { sample() }
-            }
-        } else {
-            while (isActive) {
-                sample()
-                delay(PausedPollIntervalMs)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (isPlaying) {
+                while (isActive) {
+                    withFrameMillis { sample() }
+                }
+            } else {
+                while (isActive) {
+                    sample()
+                    delay(PausedPollIntervalMs)
+                }
             }
         }
     }

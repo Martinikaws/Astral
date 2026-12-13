@@ -125,6 +125,8 @@ import com.music.spotui.spicy.SpicyBackgroundLayer
 import com.music.spotui.data.preferences.StarryNightPref
 import com.music.spotui.di.Graph
 import com.music.spotui.di.SongPlayer
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.PerformanceTier
 import com.music.spotui.ui.components.StarryNightBackdrop
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.look.GLOW_ALPHA
@@ -396,6 +398,24 @@ fun ImmersiveLyricsPanel(
     }
 }
 
+private val PANEL_BACKDROP_ANCHORS = arrayOf(
+    Offset(0.22f, 0.24f),
+    Offset(0.80f, 0.26f),
+    Offset(0.76f, 0.76f),
+    Offset(0.26f, 0.72f),
+)
+private val PANEL_BACKDROP_SPEEDS = floatArrayOf(1f, -0.78f, 0.84f, -1.08f)
+
+private val panelBlurEffectCache = arrayOfNulls<BlurEffect>(64)
+
+private fun cachedPanelBlurEffect(radiusPx: Float): BlurEffect? {
+    if (radiusPx <= 0.25f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val bucket = (radiusPx * 2f + 0.5f).toInt().coerceIn(1, panelBlurEffectCache.lastIndex)
+    return panelBlurEffectCache[bucket] ?: BlurEffect(bucket * 0.5f, bucket * 0.5f, TileMode.Decal).also {
+        panelBlurEffectCache[bucket] = it
+    }
+}
+
 /**
  * Multi-blob slowly drifting Kawarp-style mesh backdrop extracted from album artwork (or
  * overridden by [SpicyThemePreset]), blending seamlessly with the surrounding player surface
@@ -410,6 +430,7 @@ private fun SpicyPanelBackdrop(
     reduceMotion: Boolean,
 ) {
     if (oledBlack && !customSpicy) return
+    val tier = LocalPerformanceTier.current
     val animatedColors = (0 until 4).map { idx ->
         animateColorAsState(
             targetValue = meshColors.getOrElse(idx) { Immersive.Accent },
@@ -418,12 +439,17 @@ private fun SpicyPanelBackdrop(
         ).value
     }
     // Kept as State and read inside the draw lambda so the drift does not recompose each frame.
-    val meshPhaseState = rememberInfiniteTransition(label = "immersiveMesh").animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "meshPhase",
-    )
+    val animateBackdrop = !reduceMotion && tier.allowAnimatedBackdrop
+    val meshPhaseState = if (animateBackdrop) {
+        rememberInfiniteTransition(label = "immersiveMesh").animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "meshPhase",
+        )
+    } else {
+        null
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (starryActive) {
@@ -460,25 +486,18 @@ private fun SpicyPanelBackdrop(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val meshPhase = if (reduceMotion) 0f else meshPhaseState.value
+                    val meshPhase = meshPhaseState?.value ?: 0f
                     val strength = when {
                         oledBlack -> 0.14f
                         customSpicy -> 0.32f
                         starryActive -> 0.22f
                         else -> 0.28f
                     }
-                    val anchors = arrayOf(
-                        Offset(0.22f, 0.24f),
-                        Offset(0.80f, 0.26f),
-                        Offset(0.76f, 0.76f),
-                        Offset(0.26f, 0.72f),
-                    )
-                    val speeds = floatArrayOf(1f, -0.78f, 0.84f, -1.08f)
                     for (i in 0 until 4) {
-                        val angle = meshPhase * speeds[i] + i * 1.55f
+                        val angle = meshPhase * PANEL_BACKDROP_SPEEDS[i] + i * 1.55f
                         val center = Offset(
-                            size.width * (anchors[i].x + 0.12f * cos(angle)),
-                            size.height * (anchors[i].y + 0.10f * sin(angle * 0.9f)),
+                            size.width * (PANEL_BACKDROP_ANCHORS[i].x + 0.12f * cos(angle)),
+                            size.height * (PANEL_BACKDROP_ANCHORS[i].y + 0.10f * sin(angle * 0.9f)),
                         )
                         val radius = size.maxDimension * (0.58f + 0.05f * (i % 2))
                         val alpha = strength * (if (i % 2 == 0) 1f else 0.76f)
@@ -669,7 +688,7 @@ private class ScrollRun(val id: Int, val delta: Float, val durationMs: Int) {
  * and the first of the next, bounded either side.
  */
 private fun scrollLead(rows: List<PanelLine>, positionMs: Long): Long {
-    val current = rows.indexOfLast { it.timeMs <= positionMs }
+    val current = activeRow(rows, positionMs)
     if (current < 0) return SCROLL_LEAD_MIN_MS
     val next = rows.getOrNull(current + 1) ?: return SCROLL_LEAD_MIN_MS
     val row = rows[current]
@@ -680,8 +699,21 @@ private fun scrollLead(rows: List<PanelLine>, positionMs: Long): Long {
 }
 
 /** The row being sung at [positionMs], or -1 before the first one. */
-private fun activeRow(rows: List<PanelLine>, positionMs: Long): Int =
-    rows.indexOfLast { it.timeMs <= positionMs }
+private fun activeRow(rows: List<PanelLine>, positionMs: Long): Int {
+    var lo = 0
+    var hi = rows.size - 1
+    var found = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (rows[mid].timeMs <= positionMs) {
+            found = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return found
+}
 
 // ─── The list ────────────────────────────────────────────────────────────────────────────
 
@@ -769,7 +801,8 @@ private fun LyricsList(
     var browsing by remember { mutableStateOf(false) }
 
     val reduceMotion = rememberReduceMotion()
-    val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !reduceMotion
+    val tier = LocalPerformanceTier.current
+    val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !reduceMotion && tier.allowBlurEffects
 
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
@@ -868,7 +901,11 @@ private fun LyricsList(
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        itemsIndexed(rows) { index, row ->
+        itemsIndexed(
+            items = rows,
+            key = { index, row -> "${if (row.isGap) "g" else "l"}_${row.sourceIndex}_${row.timeMs}_$index" },
+            contentType = { _, row -> if (row.isGap) "gap" else "lyric" },
+        ) { index, row ->
             PanelRow(
                 index = index,
                 row = row,
@@ -916,7 +953,7 @@ private fun LyricsList(
             )
         }
         lyrics.provider?.takeIf { it.isNotBlank() }?.let { p ->
-            item(key = "provider-credit") {
+            item(key = "provider-credit", contentType = "credit") {
                 Text(
                     text = "Lyrics by $p",
                     style = Immersive.Caption,
@@ -1061,8 +1098,7 @@ private fun PanelRow(
                         LYRIC_EASING.transform(((elapsed - staggerDelay) / run.durationMs).coerceIn(0f, 1f))
                     )
             }
-            val radius = blur.value.toPx()
-            renderEffect = if (radius > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BlurEffect(radius, radius, TileMode.Decal) else null
+            renderEffect = if (blurOk) cachedPanelBlurEffect(blur.value.toPx()) else null
         }
         .clip(RoundedCornerShape(10.dp))
         .background(pickedFill)
@@ -1501,8 +1537,7 @@ private fun GapRow(
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    val radius = blur.value.toPx()
-                    renderEffect = if (radius > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BlurEffect(radius, radius, TileMode.Decal) else null
+                    renderEffect = cachedPanelBlurEffect(blur.value.toPx())
                     val grow = GAP_REST_SCALE + (1f - GAP_REST_SCALE) * swell
                     scaleX = grow
                     scaleY = grow
@@ -1572,8 +1607,9 @@ private const val SKELETON_PERIOD_MS = 1_400
 
 @Composable
 private fun LyricsSkeleton(modifier: Modifier = Modifier) {
-    // Under "reduce motion" the band stays off the bars: flat placeholders, nothing endless running.
-    val sweep = if (rememberReduceMotion()) null else rememberInfiniteTransition(label = "lyricsSkeleton").animateFloat(
+    // Under "reduce motion" or LOW tier the band stays off the bars: flat placeholders, nothing endless running.
+    val animate = !rememberReduceMotion() && LocalPerformanceTier.current != PerformanceTier.LOW
+    val sweep = if (!animate) null else rememberInfiniteTransition(label = "lyricsSkeleton").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(SKELETON_PERIOD_MS, easing = LinearEasing)),
@@ -1592,22 +1628,30 @@ private fun LyricsSkeleton(modifier: Modifier = Modifier) {
                                 .fillMaxWidth(fraction)
                                 .height(SKELETON_BAR)
                                 .clip(RoundedCornerShape(4.dp))
-                                // Read in the draw block, not the body: all any bar needs per
-                                // frame is a fresh gradient.
+                                // Read sweep in onDrawBehind so drawWithCache does not invalidate every frame.
                                 .drawWithCache {
                                     val full = column.toPx()
                                     val band = full * 0.45f
-                                    val startX = -band + (sweep?.value ?: 0f) * (full + band * 2)
-                                    val brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.10f),
-                                            Color.White.copy(alpha = 0.26f),
-                                            Color.White.copy(alpha = 0.10f),
-                                        ),
-                                        startX = startX,
-                                        endX = startX + band,
+                                    val staticColor = Color.White.copy(alpha = 0.14f)
+                                    val shimmerColors = listOf(
+                                        Color.White.copy(alpha = 0.10f),
+                                        Color.White.copy(alpha = 0.26f),
+                                        Color.White.copy(alpha = 0.10f),
                                     )
-                                    onDrawBehind { drawRect(brush) }
+                                    onDrawBehind {
+                                        if (sweep == null) {
+                                            drawRect(staticColor)
+                                        } else {
+                                            val startX = -band + sweep.value * (full + band * 2)
+                                            drawRect(
+                                                Brush.horizontalGradient(
+                                                    colors = shimmerColors,
+                                                    startX = startX,
+                                                    endX = startX + band,
+                                                ),
+                                            )
+                                        }
+                                    }
                                 },
                         )
                     }

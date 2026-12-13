@@ -31,7 +31,7 @@ object CanvasPlayer {
      */
     fun preload(context: android.content.Context, url: String) {
         // An address looked up while the app was being left: loaded when the app is back.
-        if (!com.music.spotui.di.AppForeground.inForeground) return
+        if (!com.music.spotui.data.PlaybackVisibility.state.value.showEffects) return
         get(context, url)
     }
 
@@ -61,6 +61,7 @@ object CanvasPlayer {
      * song comes (the player still loads it then, but from the phone, not the network).
      */
     suspend fun warm(context: android.content.Context, url: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!com.music.spotui.data.PlaybackVisibility.state.value.showEffects) return@withContext
         runCatching {
             val source = androidx.media3.datasource.cache.CacheDataSource.Factory()
                 .setCache(SongPlayer.mediaCache(context.applicationContext))

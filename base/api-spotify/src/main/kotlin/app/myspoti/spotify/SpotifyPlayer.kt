@@ -644,9 +644,23 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
      * still while the state is that device's. Judged on the element too, as the active flag is read
      * every few seconds and lags a transfer to this phone (whose element then moves).
      */
-    internal val remoteActive: Boolean get() = lastMedia?.let { it.active == false && it.paused } == true &&
+    internal val remoteActive: Boolean get() = connectRoute()?.first ?: (lastMedia?.let { it.active == false && it.paused } == true &&
         // The native engine is the device that plays: the page sees it as another one, it is this phone.
-        audio?.takeIf { it.on && !mirroring }?.holdsPlayback != true
+        audio?.takeIf { it.on && !mirroring }?.holdsPlayback != true)
+
+    @Volatile private var lastConnectTransfer: Pair<Boolean, Long>? = null
+
+    private fun connectRoute() = lastConnectTransfer?.takeIf { clock() - it.second in 0 until CONNECT_SETTLE_MS }
+
+    internal var externalDeviceActive: () -> Boolean = { false }
+
+    internal fun forgetConnectTransfer() { lastConnectTransfer = null }
+
+    internal fun onConnectTransfer(remote: Boolean) {
+        lastConnectTransfer = remote to clock()
+        _playsElsewhere.value = remote
+        watchWake.trySend(Unit)
+    }
 
     /**
      * Whether a volume set on the page now is this page's own: the page player's volume is the
@@ -1537,7 +1551,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         if (s == null || s.isPaused || _adPlaying.value) { if (crossfading) runCatching { restoreLevel() }; block(); return }
         // The level as the watcher last read it: no extra round trip before the skip.
         val seen = lastMedia
-        if (seen?.active == false) { if (crossfading) runCatching { restoreLevel() }; block(); return }
+        if (remoteActive || seen?.active == false) { if (crossfading) runCatching { restoreLevel() }; block(); return }
         val target = fadeBackTo ?: seen?.own?.takeIf { crossfading && it > 0.01 } ?: seen?.level?.takeIf { it > 0.01 } ?: 1.0
         val from = s.item?.uri
         val startedAt = clock()
@@ -1746,7 +1760,8 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     private fun engineHolds(): Boolean = outside()?.holdsPlayback == true && audio?.mirrors != true
 
     /** [audio] when it plays the account's songs now: turned on, and the page not the unheard mirror. */
-    private fun outside(): AccountAudio? = audio?.takeIf { it.on && !it.mirrors && !mirroring && !remoteActive && !remoteControl }
+    private fun outside(): AccountAudio? = audio?.takeIf { it.on && !it.mirrors && !mirroring && !remoteControl &&
+        connectRoute()?.first != true && !(remoteActive && externalDeviceActive()) }
 
     /** The app selected or confirmed a remote Connect device. */
     @Volatile var remoteControl = false
@@ -1916,7 +1931,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
             return
         }
         val level = lastMedia?.level?.takeIf { it > 0.01 }
-        val fadeOut = level != null && !_adPlaying.value && lastMedia?.active != false
+        val fadeOut = level != null && !_adPlaying.value && !remoteActive && lastMedia?.active != false
         if (fadeOut) {
             fadeBack?.cancel()
             // A rise cancelled here leaves no one to end its mark; the pause owns the level now.
@@ -1985,6 +2000,10 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     /** [resume] without counting as the user's play (a restore after a reload, the end of an ad). */
     private suspend fun resumePage() {
         pausedByUser = false
+        if (remoteActive) {
+            command("player.resume")
+            return
+        }
         // A page that went silent while paused (frozen in the background): a quick ping, and if it
         // still says nothing, the page is loaded again and plays on where it was, instead of the
         // resume waiting out its 20 s timeout.
@@ -2576,6 +2595,7 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         /** A song over with nothing after it: the next song, quickly. */
         const val END_STUCK_MS = 1_000L
         private const val WATCH_TICK_MS = 2_000L
+        private const val CONNECT_SETTLE_MS = 5_000L
         /** The page's lowest streaming level (24 kbit/s), used while it only mirrors (see [setMirroring]). */
         const val MIRROR_QUALITY = "low"
         /** Nothing plays: the watcher looks only this often, or when the page pushes a state (see [watchStalls]). */

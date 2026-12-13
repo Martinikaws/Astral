@@ -226,6 +226,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
             show(updated)
         } else if (info != null) {
             show(info)
+        } else {
+            beginPauseGrace()
         }
         // The paused notification was swiped away: leave the foreground with it.
         if (info?.playing != true && isStop(intent)) {
@@ -247,6 +249,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
         com.soloist.android.service.SoloistRuntime.serviceDestroyed()
         instance = null
         sessionListener?.invoke()
+        handler.removeCallbacksAndMessages(null)
         releaseLocks()
         session.release()
         scope.cancel()
@@ -594,6 +597,12 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
     }
 
+    private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
+    private var screenRegistered = false
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { updateLocks(current) }
+    }
+
     private var cpuLock: android.os.PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
     private val locks = PlaybackLocks()
@@ -614,13 +623,29 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val held = locks.decide(info, sounding, playingRemote, android.os.SystemClock.elapsedRealtime())
         handler.removeCallbacks(locksRecheck)
         holdCpu(held.cpu)
-        holdWifi(held.wifi)
-        held.recheckInMs?.let { handler.postDelayed(locksRecheck, it) }
+        if (held.cpu && !screenRegistered) {
+            androidx.core.content.ContextCompat.registerReceiver(this, screenReceiver, android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenRegistered = true
+        }
+        if (!held.cpu) stopWatchingScreen()
+        val screenOffStream = held.cpu && info?.streamed == true && !power.isInteractive
+        holdWifi(held.wifi || screenOffStream)
+        if (!screenOffStream) held.recheckInMs?.let { handler.postDelayed(locksRecheck, it) }
+    }
+
+    private fun stopWatchingScreen() {
+        if (!screenRegistered) return
+        unregisterReceiver(screenReceiver)
+        screenRegistered = false
     }
 
     /** Drops both locks (a real pause, the notification swiped away, the service going). */
     private fun releaseLocks() {
         handler.removeCallbacks(locksRecheck)
+        stopWatchingScreen()
         locks.decide(null, sounding = false, remote = false, now = android.os.SystemClock.elapsedRealtime())
         holdCpu(false)
         holdWifi(false)
@@ -687,17 +712,19 @@ class PlaybackService : MediaBrowserServiceCompat() {
             // the next song had loaded.
             if (foreground) {
                 if (notification != null) runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
-                if (!inPauseGrace) {
-                    inPauseGrace = true
-                    handler.removeCallbacks(leaveForeground)
-                    handler.postDelayed(leaveForeground, PAUSE_GRACE_MS)
-                }
+                beginPauseGrace()
                 updateLocks(info)
             } else {
                 releaseLocks()
                 if (notification != null) runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
             }
         }
+    }
+
+    private fun beginPauseGrace() {
+        if (inPauseGrace) return
+        inPauseGrace = true
+        handler.postDelayed(leaveForeground, PAUSE_GRACE_MS)
     }
 
     /** What the notification last showed, and its cover then (see [show]). */

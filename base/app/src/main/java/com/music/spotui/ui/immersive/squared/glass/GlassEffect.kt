@@ -20,6 +20,9 @@
 
 package com.music.spotui.ui.immersive.squared.glass
 
+import com.music.spotui.ui.components.LocalPerformanceTier
+import com.music.spotui.ui.components.PerformanceTier
+
 import com.music.spotui.ui.immersive.squared.glass.backdrop.backdrops.emptyBackdrop
 import com.music.spotui.ui.immersive.squared.glass.morph.liquidGlassMaterial
 import com.music.spotui.ui.immersive.squared.glass.morph.LiquidGlassRenderer
@@ -259,7 +262,8 @@ fun isLowRamDevice(): Boolean {
 
 /** Combines the API-level check with the low-RAM device check; use this to gate glass. */
 @Composable
-fun isGlassAllowed(): Boolean = isGlassSupported() && !isLowRamDevice()
+fun isGlassAllowed(): Boolean = isGlassSupported() && !isLowRamDevice() &&
+    LocalPerformanceTier.current != PerformanceTier.LOW
 
 /**
  * Maps the user-facing vibrancy preference (0..2, default 1) to a saturation multiplier.
@@ -445,9 +449,14 @@ fun Modifier.liquidGlass(
     // Upstream's material draws its edge, its lighting and its anti-aliasing
     // in the shader, at the layer's own resolution: recorded at a fraction
     // and stretched back up, the rim came out soft and doubled. It is drawn
-    // at full resolution, as upstream draws it.
+    // at full resolution on HIGH tier, and capped at 0.5x on MEDIUM tier.
     val upstreamCapable = LiquidGlassRenderer.enabled && applyEdgeEffects
-    val resolutionScale = if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)
+    val baseResolutionScale = if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)
+    val resolutionScale = if (LocalPerformanceTier.current == PerformanceTier.MEDIUM) {
+        baseResolutionScale.coerceAtMost(0.5f)
+    } else {
+        baseResolutionScale
+    }
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.
     val appFrozen = LocalGlassFrozen.current

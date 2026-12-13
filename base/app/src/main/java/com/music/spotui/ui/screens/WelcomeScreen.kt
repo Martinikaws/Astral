@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.myspoti.engine.R
 import com.music.spotui.data.preferences.StarryNightPref
 import com.music.spotui.ui.components.pressable
@@ -240,31 +244,34 @@ fun WelcomeScreen(onLogin: () -> Unit) {
 /** A soft Astral cosmic glow behind the logo, drifting slowly. */
 @Composable
 internal fun Glow(modifier: Modifier = Modifier, alpha: Float = 0.30f) {
-    // "Remove animations": the light stays where it starts.
-    val reduce = com.music.spotui.ui.look.rememberReduceMotion()
-    val phase = if (reduce) 0f else {
+    // "Remove animations" or low performance tier: the light stays where it starts.
+    val static = com.music.spotui.ui.look.rememberReduceMotion() ||
+        !com.music.spotui.ui.components.LocalPerformanceTier.current.allowAnimatedBackdrop
+    val phaseState = if (static) null else {
         val t = rememberInfiniteTransition(label = "glow")
-        val p by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(16_000, easing = LinearEasing)), label = "phase")
-        p
+        t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(16_000, easing = LinearEasing)), label = "phase")
     }
-    Canvas(modifier) {
-        val c = Offset(size.width * (0.5f + 0.12f * sin(phase)), size.height * (0.30f + 0.05f * cos(phase)))
-        val r = size.width * 1.05f
-        drawCircle(
-            Brush.radialGradient(
-                listOf(
-                    AstralTrailMid.copy(alpha = alpha),
-                    AstralTrailLight.copy(alpha = alpha * 0.55f),
-                    AstralLavender.copy(alpha = alpha * 0.25f),
-                    Color.Transparent,
+    Box(
+        modifier.drawBehind {
+            val phase = phaseState?.value ?: 0f
+            val c = Offset(size.width * (0.5f + 0.12f * sin(phase)), size.height * (0.30f + 0.05f * cos(phase)))
+            val r = size.width * 1.05f
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(
+                        AstralTrailMid.copy(alpha = alpha),
+                        AstralTrailLight.copy(alpha = alpha * 0.55f),
+                        AstralLavender.copy(alpha = alpha * 0.25f),
+                        Color.Transparent,
+                    ),
+                    c,
+                    r,
                 ),
-                c,
                 r,
-            ),
-            r,
-            c,
-        )
-    }
+                c,
+            )
+        }
+    )
 }
 
 /** "Your music," then what Myspoti adds to it, one feature after the other. */
@@ -279,9 +286,12 @@ private fun Features() {
     )
     var index by remember { mutableIntStateOf(0) }
     val reduce = com.music.spotui.ui.look.rememberReduceMotion()
-    LaunchedEffect(Unit) {
-        delay(1_200)
-        while (true) { delay(2_400); index = (index + 1) % features.size }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(1_200)
+            while (true) { delay(2_400); index = (index + 1) % features.size }
+        }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.welcome_lead), color = AppText.copy(alpha = 0.7f), fontFamily = AppSans,

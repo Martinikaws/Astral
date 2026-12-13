@@ -4,6 +4,12 @@
 
 ## v1.1.13
 
+### Improvements
+
+- Choose Auto, Full or Reduced under **Visual performance** in Settings. Auto adjusts visual effects based on device capabilities, battery saver and temperature.
+- Canvas and lyric animations pause when the screen turns off. On warm devices, progress and lyric updates slow down to limit background work.
+- Spotify Connect shares device lookups across the picker and playback controls. Stale device lists can no longer overwrite a newer transfer.
+
 ### Fixed
 
 - Fixed a playback crash that could occur when a network connection closed while Astral was reporting player state. The native player continues processing later events, including seeks, without retrying the failed report.

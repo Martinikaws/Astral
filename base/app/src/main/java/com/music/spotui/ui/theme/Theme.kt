@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -131,29 +131,38 @@ fun SpotuiTheme(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     androidx.compose.runtime.remember(configuration) { com.music.spotui.data.preferences.DynamicColorPref.refresh() }
     // Dark only: a saved choice from the withdrawn light palette is ignored.
-    val visualScheme: ColorScheme = astralColorScheme(AppAccent, look, starryOn)
+    val accent = AppAccent
+    val appBg = AppBackground
+    val oledBlack = app.myspoti.power.EnergySettings.oledBlack
+    val visualScheme: ColorScheme = remember(accent, look, starryOn, appBg) {
+        astralColorScheme(accent, look, starryOn)
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as Activity).window
-            window.attributes = window.attributes.apply { preferredRefreshRate = policy.displayRefreshCap }
+        val refreshCap = policy.displayRefreshCap
+        val windowBg = when {
+            oledBlack -> Color.Black
+            starryOn -> StarrySkyTop
+            look == Look.SPOTIFUSION -> SpotifusionBackground
+            else -> appBg.takeIf { it != Color.Transparent }?.copy(alpha = 1f) ?: StarrySkyTop
+        }
+        LaunchedEffect(view, refreshCap, windowBg) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+            if (window.attributes.preferredRefreshRate != refreshCap) {
+                window.attributes = window.attributes.apply { preferredRefreshRate = refreshCap }
+            }
             window.statusBarColor = Color.Transparent.toArgb()
             // White icons on the dark palette.
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = false
             // B19: the navigation bar was left to the system — a white band under the always-dark
             // UI (reported in the modal sheets, where the bar was opaque) with dark icons on it.
             window.navigationBarColor = Color.Transparent.toArgb()
             // Without this Android lays its own translucent scrim on a transparent bar (API 29+),
             // which showed as a differently coloured strip under the full-screen Canvas.
             window.isNavigationBarContrastEnforced = false
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
+            insetsController.isAppearanceLightNavigationBars = false
             // Behind the first frame and under overscroll: opaque colour (window background must be opaque).
-            val windowBg = when {
-                app.myspoti.power.EnergySettings.oledBlack -> Color.Black
-                starryOn -> StarrySkyTop
-                look == Look.SPOTIFUSION -> SpotifusionBackground
-                else -> AppBackground.takeIf { it != Color.Transparent }?.copy(alpha = 1f) ?: StarrySkyTop
-            }
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(windowBg.toArgb()))
         }
     }

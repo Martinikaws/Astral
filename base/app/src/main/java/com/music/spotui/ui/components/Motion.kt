@@ -87,6 +87,9 @@ private val PressScaleSpring = spring<Float>(dampingRatio = Spring.DampingRatioM
 
 /** The shrink of [pressable], for a control whose clickable sits further down the chain. */
 fun Modifier.pressScale(source: MutableInteractionSource, pressedScale: Float = 0.9f): Modifier = composed {
+    if (com.music.spotui.ui.look.rememberReduceMotion() || LocalPerformanceTier.current == PerformanceTier.LOW) {
+        return@composed this
+    }
     val pressed by source.collectIsPressedAsState()
     val scale = animateFloatAsState(
         if (pressed) pressedScale else 1f,

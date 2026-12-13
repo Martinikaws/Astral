@@ -128,7 +128,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.music.spotui.ui.components.LocalPerformanceTier
 import kotlinx.coroutines.withContext
 import androidx.core.graphics.scale
 import com.music.spotui.ui.immersive.squared.glass.pressable
@@ -605,8 +609,9 @@ fun PlayerScreen(
         label = "chrome",
     )
 
+    val tier = LocalPerformanceTier.current
     val canvasBlur by animateDpAsState(
-        targetValue = if (panelOpen) PANEL_BLUR else 0.dp,
+        targetValue = if (panelOpen && tier.allowBlurEffects) PANEL_BLUR else 0.dp,
         animationSpec = tween(320),
         label = "canvasBlur",
     )
@@ -650,7 +655,9 @@ fun PlayerScreen(
             runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
         }
     }
-    val auraColors = if (canvas == null && catalogAura.isNotEmpty()) catalogAura else readPalette
+    val auraColors = remember(canvas, catalogAura, readPalette) {
+        if (canvas == null && catalogAura.isNotEmpty()) catalogAura else readPalette
+    }
 
     // The tone the cover fades into, worked out the same way the pages do it.
     val coverAccent by com.music.spotui.ui.immersive.squared.rememberArtworkColor(state.artworkUrl)
@@ -678,7 +685,7 @@ fun PlayerScreen(
                     title = state.title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(70.dp),
+                        .then(if (tier.allowBlurEffects) Modifier.blur(70.dp) else Modifier),
                     corner = 0.dp,
                 )
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
@@ -697,7 +704,7 @@ fun PlayerScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (canvasBlur > 0.dp) Modifier.blur(canvasBlur) else Modifier)
+                .then(if (tier.allowBlurEffects && canvasBlur > 0.dp) Modifier.blur(canvasBlur) else Modifier)
                 // The clip follows a track-change swipe, since with a Canvas
                 // playing it is the only thing on screen the gesture could be
                 // about. Damped, because the clip is the backdrop of everything
@@ -1304,6 +1311,7 @@ fun PlayerScreen(
                                                 it,
                                                 videoAttachKey,
                                                 protectedContent = videoMode,
+                                                isPlaying = state.isPlaying,
                                             ) { ambient = it }
                                         }
                                     }
@@ -1794,6 +1802,7 @@ private fun VideoStage(
      * cover's colours, which is the honest best available.
      */
     protectedContent: Boolean,
+    isPlaying: Boolean = true,
     onAmbient: (AmbientEdges) -> Unit,
 ) {
     // The video's own shape, fitted inside the stage. A fixed 16:9 box drew
@@ -1828,20 +1837,24 @@ private fun VideoStage(
     }
 
     val report by rememberUpdatedState(onAmbient)
-    LaunchedEffect(texture, player) {
-        while (true) {
-            // Slowly, off a thumbnail. Reading the whole picture back at frame
-            // rate would cost far more than it shows, and a glow that tracked
-            // every cut would strobe: this is meant to be light in the room, and
-            // light in a room does not flicker.
-            kotlinx.coroutines.delay(AMBIENT_INTERVAL_MS)
-            if (!texture.isAvailable) continue
-            // Off the main thread, copy and sums alike; see copyFrame.
-            val frame = texture.copyFrame(AMBIENT_SAMPLE, AMBIENT_SAMPLE) ?: continue
-            val edges = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                frame.edges().also { frame.recycle() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(texture, player, isPlaying, lifecycleOwner) {
+        if (!isPlaying) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                // Slowly, off a thumbnail. Reading the whole picture back at frame
+                // rate would cost far more than it shows, and a glow that tracked
+                // every cut would strobe: this is meant to be light in the room, and
+                // light in a room does not flicker.
+                kotlinx.coroutines.delay(AMBIENT_INTERVAL_MS)
+                if (!texture.isAvailable || !player.isPlaying) continue
+                // Off the main thread, copy and sums alike; see copyFrame.
+                val frame = texture.copyFrame(AMBIENT_SAMPLE, AMBIENT_SAMPLE) ?: continue
+                val edges = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    frame.edges().also { frame.recycle() }
+                }
+                report(edges)
             }
-            report(edges)
         }
     }
 

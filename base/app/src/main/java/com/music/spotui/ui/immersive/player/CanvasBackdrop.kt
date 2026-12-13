@@ -1,5 +1,6 @@
 package com.music.spotui.ui.immersive.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -85,6 +86,8 @@ internal fun CanvasBackgroundVideo(
     blurPercent: Int = 0,
 ) {
     val context = LocalContext.current
+    val presentation by com.music.spotui.data.PlaybackVisibility.state.collectAsStateWithLifecycle()
+    if (!presentation.showEffects) return
     val exo = remember(url) { CanvasPlayer.get(context, url) }
     // The shared player draws on one view at a time: when another view of the clip (the Classic
     // lyrics over the player) is released, the one still on screen takes the picture back.

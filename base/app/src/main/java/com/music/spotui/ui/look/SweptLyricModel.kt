@@ -9,6 +9,8 @@
  */
 package com.music.spotui.ui.look
 
+import androidx.compose.runtime.Immutable
+
 /**
  * One word of a line, with the stretch of the song it is sung over.
  *
@@ -18,6 +20,7 @@ package com.music.spotui.ui.look
  * [syllables] where there are some. Empty for a word nobody split, which is
  * most of them — the word is then its own single syllable.
  */
+@Immutable
 data class SweptWord(
     val startMs: Long,
     val endMs: Long,
@@ -53,6 +56,7 @@ data class SweptWord(
  * One separately timed piece of a [SweptWord]: the characters [startChar]
  * until [endChar] of the word's text, sung from [startMs] to [endMs].
  */
+@Immutable
 data class SweptSyllable(
     val startMs: Long,
     val endMs: Long,
@@ -65,6 +69,7 @@ data class SweptSyllable(
  * the source carries word-level timing, otherwise the line highlights whole.
  * [sungUntilMs] is the line's own end where the source states one.
  */
+@Immutable
 data class SweptLine(
     val timeMs: Long,
     val text: String,
@@ -191,25 +196,26 @@ data class SweptLine(
      */
     fun revealedChars(positionMs: Long): Float {
         if (words.isEmpty()) return if (positionMs >= timeMs) text.length.toFloat() else 0f
-        var offset = 0
-        words.forEachIndexed { index, word ->
-            // Where this word sits in [text]. Built by walking rather than
-            // searching, so a word repeated in the line still lines up.
-            val start = text.indexOf(word.text, offset).takeIf { it >= 0 } ?: offset
+        val spans = wordSpans
+        for (index in words.indices) {
+            val word = words[index]
+            val start = spans[index].first
             val end = start + word.text.length
             if (positionMs < word.startMs) return start.toFloat()
             if (positionMs < word.endMs) return start + word.charsSungAt(positionMs)
             // Past this word: the trailing space fills over the pause before
             // the next one, so the highlight keeps creeping instead of resting
             // on the word's last letter.
-            val next = words.getOrNull(index + 1)
-            if (next != null && positionMs < next.startMs) {
-                val gapStart = text.indexOf(next.text, end).takeIf { it >= 0 } ?: end
-                val pause = (next.startMs - word.endMs).coerceAtLeast(1L)
-                val through = (positionMs - word.endMs).toFloat() / pause
-                return end + through * (gapStart - end)
+            val nextIndex = index + 1
+            if (nextIndex < words.size) {
+                val next = words[nextIndex]
+                if (positionMs < next.startMs) {
+                    val gapStart = spans[nextIndex].first
+                    val pause = (next.startMs - word.endMs).coerceAtLeast(1L)
+                    val through = (positionMs - word.endMs).toFloat() / pause
+                    return end + through * (gapStart - end)
+                }
             }
-            offset = end
         }
         return text.length.toFloat()
     }

@@ -315,19 +315,29 @@
     return own > 0 ? Math.min(1, Math.cbrt(Math.max(0, el.volume) / own)) : 1;
   };
 
-  // "Is this page Spotify Connect's active device": a full device-list round trip, so it is
-  // read at most once every ACTIVE_CACHE_MS and reused (a transfer happens minutes apart).
-  const ACTIVE_CACHE_MS = 6000;
-  let activeValue = null, activeAt = 0;
-  const activeDevice = async () => {
-    const now = Date.now();
-    if (activeValue !== null && now - activeAt < ACTIVE_CACHE_MS) return activeValue;
-    try {
-      const me = (await need().resolve('ConnectDevicesAPI').getDevices()).find(d => d.isLocal);
-      activeValue = !!(me && me.isActive);
-      activeAt = now;
-    } catch (e) { /* unknown: the caller keeps the last answer */ }
-    return activeValue;
+  // One shared device snapshot for the picker, transport and media watchdog.
+  const DEVICE_CACHE_MS = 5000;
+  let devices = null, devicesAt = 0, devicesRequest = null;
+  const getDevices = (force = false) => {
+    if (!force && devices && performance.now() - devicesAt < DEVICE_CACHE_MS) return Promise.resolve(devices);
+    if (devicesRequest) return devicesRequest;
+    const pending = Promise.resolve().then(() => need().resolve('ConnectDevicesAPI').getDevices())
+      .then(result => {
+        if (devicesRequest === pending) {
+          devices = result;
+          devicesAt = performance.now();
+        }
+        return result;
+      }).finally(() => {
+        if (devicesRequest === pending) devicesRequest = null;
+      });
+    devicesRequest = pending;
+    return pending;
+  };
+  const activeDevice = () => {
+    // Network latency belongs outside the watchdog's media-element read.
+    getDevices().catch(() => {});
+    return devices && devices.some(d => d.isLocal && d.isActive);
   };
 
   // The element volume the page player itself sets for its volume (cubic curve or not).
@@ -448,7 +458,7 @@
       }
       let playerVolume = null;
       try { playerVolume = await need().playback.getVolume(); } catch (e) { /* unknown */ }
-      return { paused: el.paused, muted: el.muted, volume: el.volume, level: el.volume, own: ownLevel(player), time: el.currentTime, readyState: el.readyState, networkState: el.networkState, error: el.error ? el.error.code + ':' + String(el.error.message || '').slice(0, 80) : null, keys: el.mediaKeys ? 1 : 0, keyWaits: el.__mspKeyWaits || 0, ended: el.ended, playerVolume, active: await activeDevice() };
+      return { paused: el.paused, muted: el.muted, volume: el.volume, level: el.volume, own: ownLevel(player), time: el.currentTime, readyState: el.readyState, networkState: el.networkState, error: el.error ? el.error.code + ':' + String(el.error.message || '').slice(0, 80) : null, keys: el.mediaKeys ? 1 : 0, keyWaits: el.__mspKeyWaits || 0, ended: el.ended, playerVolume, active: activeDevice() };
     },
     // The media element's volume, on this phone only: no Spotify Connect command (refused on
     // some accounts, slow on a busy network) and nothing reported to Spotify, as the player's
@@ -552,11 +562,21 @@
     },
     // {service, method, args[]}
     'service.call': async a => {
+      if (a.service === 'ConnectDevicesAPI' && a.method === 'getDevices') {
+        return toJson(await getDevices(a.args?.[0] === true));
+      }
       const svc = need().resolve(a.service);
       if (!svc || typeof svc[a.method] !== 'function' || a.method.startsWith('_')) {
         throw new Error(`no method ${a.service}.${a.method}`);
       }
-      return toJson(await svc[a.method](...(a.args || [])));
+      const result = await svc[a.method](...(a.args || []));
+      if (a.service === 'ConnectTransferAPI' && ['transferPlayback', 'pullToLocalDevice'].includes(a.method)) {
+        const to = a.method === 'transferPlayback' ? a.args[0] : null;
+        devices = devices && devices.map(d => ({ ...d, isActive: to ? d.id === to : d.isLocal }));
+        devicesAt = performance.now() - DEVICE_CACHE_MS + (devices && devices.some(d => d.isActive) ? 1000 : 0);
+        devicesRequest = null;
+      }
+      return toJson(result);
     },
 
     // A playlist's cover, as the page's "Edit details" sets it: the JPEG goes to the image
