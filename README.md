@@ -140,7 +140,7 @@ Astral/
      ```powershell
      .\gradlew.bat :app:assembleRelease :wear:assembleRelease :app:collectApks -PappVersionName=1.0.3
      ```
-   - Upload `base/app/build/release-apks/*.apk` to the GitHub release. The updater looks for `Astral-<version>-ARMv8.apk`, `-ARMv7.apk` and `-universal.apk`.
+   - Upload `base/app/build/release-apks/*.apk` (including `Astral-<version>-wear-os.apk`) to the GitHub release. The updater looks for `Astral-<version>-ARMv8.apk`, `-ARMv7.apk` and `-universal.apk`.
    - Never upload `app-*-debug.apk`. Debug builds are signed with the debug key and the updater is off in them.
 
 ---
