@@ -80,6 +80,7 @@ import com.music.spotui.ui.immersive.squared.InkDim
 import com.music.spotui.ui.screens.eqBandLabel
 import com.music.spotui.ui.screens.eqPresetLabel
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
  * The equalizer page: one curve for each output. What is edited is the output in use until another
@@ -283,10 +284,21 @@ private fun CurveEditor(
         ) {
             Row(Modifier.fillMaxSize()) {
                 for (band in 0 until EqBands.COUNT) {
+                    // Each band is a slider of its own to a screen reader and a keyboard: its
+                    // frequency, its gain, and half-decibel steps as the drag snaps to.
+                    val gain = gains.getOrElse(band) { 0f }
                     Box(
                         Modifier
                             .weight(1f)
                             .fillMaxSize()
+                            .adjustable(
+                                value = gain,
+                                range = EqBands.MIN_DB..EqBands.MAX_DB,
+                                step = 0.5f,
+                                label = eqBandLabel(band),
+                                readout = stringResource(R.string.equalizer_db, signedDb(gain)),
+                                onSet = { currentGain(band, snap(it)); currentFinished() },
+                            )
                             .pointerInput(band) {
                                 fun at(y: Float) = EqBands.MAX_DB - (y / size.height).coerceIn(0f, 1f) * (EqBands.MAX_DB - EqBands.MIN_DB)
                                 detectDragGestures(
@@ -330,7 +342,8 @@ private fun CurveEditor(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        // The bands say their own frequencies; these are for the eye.
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).clearAndSetSemantics {}) {
             for (band in 0 until EqBands.COUNT) {
                 Text(
                     eqBandLabel(band),

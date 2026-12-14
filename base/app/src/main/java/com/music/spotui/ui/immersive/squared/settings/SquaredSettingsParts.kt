@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,9 +55,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,7 +183,8 @@ internal fun SettingsChoiceRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            // Selectable rather than clickable, so a screen reader says which one is picked.
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -200,7 +217,9 @@ internal fun SettingsSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            // The whole row is the switch: one stop for a screen reader, read as the label, the
+            // line under it, and on or off.
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -210,7 +229,7 @@ internal fun SettingsSwitchRow(
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = InkDim)
         }
-        PlainToggle(checked = checked, onChange = onChange)
+        PlainToggle(checked = checked, onChange = null)
     }
 }
 
@@ -279,7 +298,12 @@ internal fun SettingsSliderRow(
     onChange: (Float) -> Unit,
 ) {
     Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The slider says the label and the readout itself; read here as well, each would be heard twice.
+        Row(
+            Modifier.clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             icon?.let { RowIcon(it) }
             Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(readout, style = MaterialTheme.typography.bodyMedium, color = InkDim)
@@ -287,7 +311,15 @@ internal fun SettingsSliderRow(
         // Drawn rather than made of glass: a settings list is a dozen controls at once, and the
         // glass ones each record a layer of the screen. One surface in the preview shows what the
         // numbers do.
-        PlainSlider(value = value, range = range, onChange = onChange, onFinished = onFinished, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
+        PlainSlider(
+            value = value,
+            range = range,
+            onChange = onChange,
+            onFinished = onFinished,
+            label = label,
+            readout = readout,
+            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+        )
     }
 }
 
@@ -299,10 +331,24 @@ internal fun PlainSlider(
     onChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onFinished: (() -> Unit)? = null,
+    label: String? = null,
+    readout: String? = null,
 ) {
     val accent = settingsAccent()
     val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
-    BoxWithConstraints(modifier.fillMaxWidth().height(28.dp)) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .adjustable(
+                value = value,
+                range = range,
+                step = span / SLIDER_KEY_STEPS,
+                label = label,
+                readout = readout,
+                onSet = { onChange(it); onFinished?.invoke() },
+            ),
+    ) {
         val width = constraints.maxWidth.toFloat()
         val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
         val pick = { x: Float -> onChange(range.start + (x / width).coerceIn(0f, 1f) * span) }
@@ -342,9 +388,13 @@ internal fun PlainSlider(
     }
 }
 
-/** The same trade as [PlainSlider], for a switch. */
+/**
+ * The same trade as [PlainSlider], for a switch. With [onChange] null it is only a picture of one,
+ * for a row that is itself the switch (see [SettingsSwitchRow]); on its own it is a switch to a
+ * screen reader, and wants a [label] to be read by.
+ */
 @Composable
-internal fun PlainToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun PlainToggle(checked: Boolean, onChange: ((Boolean) -> Unit)?, label: String? = null) {
     val accent = settingsAccent()
     val knob by animateDpAsState(if (checked) 22.dp else 2.dp, label = "toggleKnob")
     Box(
@@ -352,7 +402,15 @@ internal fun PlainToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             .size(width = 46.dp, height = 28.dp)
             .clip(ContinuousCapsule())
             .background(if (checked) accent else Ink.copy(alpha = 0.22f))
-            .clickable { onChange(!checked) },
+            .then(
+                if (onChange == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+                        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+                },
+            ),
     ) {
         Box(
             Modifier
@@ -364,6 +422,45 @@ internal fun PlainToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
                 .background(Color.White),
         )
     }
+}
+
+/** How many presses of an arrow key take a [PlainSlider] from one end to the other. */
+private const val SLIDER_KEY_STEPS = 20f
+
+/**
+ * What a drawn slider needs to be one to a screen reader and a keyboard, since its gestures are
+ * only a finger's: its range and where it is in it, a way to be set (TalkBack's adjust gestures and
+ * volume keys go through it), and focus with the arrow keys moving it by [step]. Right and up raise
+ * it, left and down lower it. [onSet] gets a value already inside [range] and is meant as a settled
+ * one: there is no drag to finish after a key press or an accessibility action.
+ */
+internal fun Modifier.adjustable(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+    label: String?,
+    readout: String?,
+    onSet: (Float) -> Unit,
+): Modifier {
+    val set = { target: Float -> onSet(target.coerceIn(range.start, range.endInclusive)) }
+    return this
+        .semantics {
+            if (label != null) contentDescription = label
+            if (readout != null) stateDescription = readout
+            progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range)
+            setProgress { target -> set(target); true }
+        }
+        .onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            when (event.key) {
+                Key.DirectionRight, Key.DirectionUp -> { set(value + step); true }
+                Key.DirectionLeft, Key.DirectionDown -> { set(value - step); true }
+                Key.MoveHome -> { set(range.start); true }
+                Key.MoveEnd -> { set(range.endInclusive); true }
+                else -> false
+            }
+        }
+        .focusable()
 }
 
 /**
