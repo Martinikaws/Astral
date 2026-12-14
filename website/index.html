@@ -170,7 +170,7 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
 .app[data-look="squared"] .tabs, .app[data-look="glassify"] .tabs { padding: 7px 6px; }
 .app[data-look="squared"].refract .tabs { backdrop-filter: url(#lg) blur(var(--tab-blur)) saturate(1.8) brightness(1.08); box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.5), inset 0 -8px 16px rgba(255,255,255,.06); }
 .tabs::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: calc(var(--spec) * var(--specon, 1)); background: radial-gradient(160px 70px at var(--mx) var(--my), rgba(255,255,255,.38), transparent 70%); mix-blend-mode: soft-light; }
-.tab { all: unset; cursor: pointer; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); padding: 5px 12px; min-width: 62px; font-weight: 600; }
+.tab { all: unset; cursor: pointer; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); padding: 5px 4px; flex: 1 1 0; min-width: 0; font-weight: 600; }
 .tab svg { width: 21px; height: 21px; fill: currentColor; }
 .tab[aria-selected="true"] { color: var(--accent); }
 .app[data-look="squared"] .tab[aria-selected="true"] { color: #fff; }
@@ -278,7 +278,8 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
     <h1>Find your next <em>repeat</em>.</h1>
     <p class="lede">This is the app. Browse Home, Search and your Library, open the player for word-synced lyrics, and change the whole look in Settings.</p>
     <div class="pick" id="railLooks" role="group" aria-label="Look"></div>
-    <details class="tools"><summary>Commercial tools</summary>
+    <!-- Footage tools for making the promo video; shown only with ?tools in the URL. -->
+    <details class="tools" id="tools" hidden><summary>Commercial tools</summary>
       <label>Audio file <input id="fAudio" type="file" accept="audio/*" aria-label="Audio file"></label>
       <label>Lyrics (.lrc or timings .json) <input id="fLyr" type="file" accept=".lrc,.json,application/json,text/plain" aria-label="Lyrics file"></label>
       <label>BPM <input id="nBpm" type="number" min="40" max="220" step="0.01" value="120"> First beat (s) <input id="nBeat" type="number" min="0" step="0.001" value="0"></label>
@@ -816,3 +817,4 @@ body.capture .page { grid-template-columns: auto; justify-content: center; }
   };
 })();
 </script>
+<script>if (new URLSearchParams(location.search).has("tools")) document.getElementById("tools").hidden = false;</script>
