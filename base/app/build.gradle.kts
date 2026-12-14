@@ -284,11 +284,12 @@ dependencies {
  * `./gradlew :app:collectApks` after assembleRelease: the APKs under clear names in
  * build/release-apks/: Astral-1.0.3-ARMv8.apk (64-bit phones, almost all of them),
  * Astral-1.0.3-ARMv7.apk (32-bit), Astral-1.0.3-universal.apk (both) and Astral-1.0.3-TV.apk
- * (Android TV: the universal APK, since many TVs run 32-bit apps on a 64-bit chip). Betas are
+ * (Android TV: the universal APK, since many TVs run 32-bit apps on a 64-bit chip) and
+ * Astral-1.0.3-wear-os.apk (the Wear OS remote, from :wear:assembleRelease). Betas are
  * Astral-Beta-..., the optimised dev builds Astral-dev-...
  */
 tasks.register("collectApks") {
-    mustRunAfter("assembleRelease")
+    mustRunAfter("assembleRelease", ":wear:assembleRelease")
     val version = (findProperty("appVersionName") as String?) ?: "1.0.8"
     val beta = findProperty("appVersionName") == null || version.contains("-beta")
     val app = when { findProperty("overDev") != null -> "$APK_NAME-dev"; beta -> "$APK_NAME-Beta"; else -> APK_NAME }
@@ -297,6 +298,7 @@ tasks.register("collectApks") {
     val abiNames = ABI_NAMES.toMap()
     val from = layout.buildDirectory.dir("outputs/apk/release")
     val into = layout.buildDirectory.dir("release-apks")
+    val wearApk = rootProject.layout.projectDirectory.file("wear/build/outputs/apk/release/wear-release.apk")
     doLast {
         val src = from.get().asFile
         val dst = into.get().asFile.apply { deleteRecursively(); mkdirs() }
@@ -310,6 +312,10 @@ tasks.register("collectApks") {
         }
         copy("app-universal-release.apk", "$app-$version-universal.apk")
         copy("app-universal-release.apk", "$app-$version-TV.apk")
+        // The watch remote ships with every release (README install list); without this it was left out from v1.0.8 on.
+        val wear = wearApk.asFile
+        if (!wear.exists()) throw GradleException("${wear.name} missing: run :wear:assembleRelease with the same -PappVersionName first")
+        wear.copyTo(dst.resolve("$app-$version-wear-os.apk"), overwrite = true)
         dst.listFiles()?.sorted()?.forEach { println("${it.name}  ${it.length() / 1024 / 1024} MB") }
     }
 }
