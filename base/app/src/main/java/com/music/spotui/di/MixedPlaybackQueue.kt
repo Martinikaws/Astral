@@ -3,6 +3,14 @@ package com.music.spotui.di
 import com.music.spotui.data.entity.PlaybackRoute
 import com.music.spotui.data.entity.SongsModel
 
+internal fun mixedStartIndex(songs: List<SongsModel>, route: PlaybackRoute?, preferredIndex: Int?): Int {
+    if (route == null) return -1
+    if (preferredIndex != null && songs.getOrNull(preferredIndex)?.let { PlaybackRoute.forSong(it) } == route) {
+        return preferredIndex
+    }
+    return songs.indexOfFirst { PlaybackRoute.forSong(it) == route }
+}
+
 /** One timeline for playback engines that each only receive the item they can play. */
 internal class MixedPlaybackQueue(
     songs: List<SongsModel>,

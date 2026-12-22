@@ -24,7 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import app.myspoti.engine.R
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.focus.focusRequester
@@ -32,6 +39,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
@@ -111,6 +119,7 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
         set("_title", "Breathe Deeper (Extended Version With A Long Title)")
         set("_singer", "Tame Impala, Lil Yachty")
         set("_album", "The Slow Rush")
+        set("_coverUri", "")
         set("_playingState", true)
         offlineRuntime()
     }
@@ -162,7 +171,12 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
         }
     } as T
 
-    private fun shoot(name: String, look: Look = Look.CLASSIC, content: @Composable () -> Unit) {
+    private fun shoot(
+        name: String,
+        look: Look = Look.CLASSIC,
+        beforeCapture: () -> Unit = {},
+        content: @Composable () -> Unit,
+    ) {
         // The tokens read the stored look (not LocalLook); Cupertino's palette needs it set. Reset in dropHost.
         if (look == Look.CUPERTINO || look == Look.SQUARED) com.music.spotui.data.preferences.LookPref.set(rule.activity, look)
         rule.mainClock.autoAdvance = false
@@ -176,6 +190,7 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
             }
         }
         rule.mainClock.advanceTimeBy(1_500)
+        beforeCapture()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/adaptive-$size-$name.png")
         // The covers draw nothing without network: their boxes (described images), and every
         // clickable's box (touch targets), in dp, in a text file beside the image.
@@ -313,7 +328,7 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
                     }
                 }
                 com.music.spotui.ui.immersive.shell.ImmersiveBottomChrome(
-                    nav, miniPlayer = { m -> com.music.spotui.ui.immersive.player.ImmersiveMiniPlayer(m) },
+                    nav, miniPlayer = { m -> com.music.spotui.ui.immersive.player.ImmersiveMiniPlayer(m.testTag("adaptive-mini-player")) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -534,6 +549,173 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
         com.music.spotui.data.api.Api.HomeCache.libraryRoot = entries
         shoot("cupertino-library", Look.CUPERTINO) {
             ImmersiveShell(Routes.Library.route, capped = false) { nav -> com.music.spotui.ui.immersive.screens.ImmersiveLibraryScreen(nav) }
+        }
+    }
+
+    // Test-only art: recognizable under glass, with no network or private media.
+    private fun cupertinoFixtureArtwork(): String {
+        val output = java.io.File(rule.activity.cacheDir, "adaptive-fixture-art.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(320, 320, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.shader = android.graphics.LinearGradient(
+            0f, 0f, 320f, 320f, 0xFFFAE3A4.toInt(), 0xFF596ADB.toInt(), android.graphics.Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, 320f, 320f, paint)
+        paint.shader = null
+        paint.color = 0xFF292149.toInt()
+        canvas.drawCircle(207f, 132f, 79f, paint)
+        paint.color = 0xFFF9BFB6.toInt()
+        canvas.drawCircle(128f, 188f, 49f, paint)
+        output.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return android.net.Uri.fromFile(output).toString()
+    }
+
+    private fun seedCupertinoFixtureDock(art: String) {
+        val state = Graph.currentSongState
+        mapOf("_title" to "Lantern Signal", "_singer" to "Aster Signal", "_album" to "Quiet Frequencies", "_coverUri" to art)
+            .forEach { (name, value) ->
+                @Suppress("UNCHECKED_CAST")
+                val field = state.javaClass.getDeclaredField(name).apply { isAccessible = true }
+                    .get(state) as androidx.compose.runtime.MutableState<String>
+                field.value = value
+            }
+    }
+
+    @Test fun cupertinoFixtureHome() {
+        val art = cupertinoFixtureArtwork()
+        seedCupertinoFixtureDock(art)
+        fun cards(section: String) = List(8) { i ->
+            HomeItem.Playlist("$section ${i + 1}", art, "An Aster Signal collection", id = "fixture${section}$i")
+        }
+        com.music.spotui.data.api.Api.HomeCache.home = HomeFeedModel("Good evening", listOf(
+            HomeSection("", cards("Quick Mix")),
+            HomeSection("Made for you", cards("Lantern Dispatch")),
+            HomeSection("Recently played", cards("Quiet Frequencies")),
+        ))
+        shoot("cupertino-fixture-home", Look.CUPERTINO) {
+            ImmersiveShell(Routes.Home.route, capped = false) { nav ->
+                com.music.spotui.ui.immersive.screens.ImmersiveHomeScreen(nav)
+            }
+        }
+    }
+
+    @Test fun cupertinoFixtureLibrary() {
+        val art = cupertinoFixtureArtwork()
+        seedCupertinoFixtureDock(art)
+        com.music.spotui.data.api.Api.HomeCache.libraryRoot = List(14) { i ->
+            val id = "fixture$i"
+            LibraryEntry(id, "Lantern Dispatch ${i + 1}", "Playlist · Aster Signal", art,
+                isPlaylist = true, uri = "spotify:playlist:$id")
+        }
+        shoot("cupertino-fixture-library", Look.CUPERTINO, beforeCapture = {
+            val context = rule.activity
+            val label = context.getString(R.string.source_library_selected, context.getString(R.string.source_library_both))
+            val source = rule.onNode(hasText(label) and hasClickAction())
+            source.assertIsDisplayed()
+            val sourceBounds = source.fetchSemanticsNode().boundsInRoot
+            val dockBounds = rule.onNodeWithTag("adaptive-mini-player", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val libraryTitle = context.getString(R.string.cupertino_library)
+            // Exclude the bottom tab, whose accessible label is also "Library".
+            val heading = rule.onAllNodes(hasClickAction() and hasAnyDescendant(hasText(libraryTitle)), useUnmergedTree = true)
+                .fetchSemanticsNodes().map { it.boundsInRoot }.single { it.bottom <= dockBounds.top }
+            org.junit.Assert.assertTrue("Library source $sourceBounds overlaps heading $heading", sourceBounds.bottom <= heading.top)
+
+            val credits = listOf("Lantern Signal", "Aster Signal").map { credit ->
+                val node = rule.onNodeWithText(credit, useUnmergedTree = true).assertIsDisplayed()
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val layout = layouts.single()
+                org.junit.Assert.assertTrue("Mini-player credit '$credit' clips vertically",
+                    layout.lineCount == 1 && !layout.didOverflowHeight && layout.getLineBottom(0) <= layout.size.height + 1f)
+                node.fetchSemanticsNode().boundsInRoot
+            }
+            org.junit.Assert.assertTrue("Mini-player credit lines $credits exceed dock $dockBounds",
+                credits.first().top >= dockBounds.top && credits.first().bottom <= credits.last().top &&
+                    credits.last().bottom <= dockBounds.bottom)
+        }) {
+            ImmersiveShell(Routes.Library.route, capped = false) { nav ->
+                com.music.spotui.ui.immersive.screens.ImmersiveLibraryScreen(nav)
+            }
+        }
+    }
+
+    @Test fun cupertinoFixturePlaylistFinalRow() {
+        val art = cupertinoFixtureArtwork()
+        seedCupertinoFixtureDock(art)
+        val key = "playlist:fixture"
+        val finalTitle = "The Last Lantern"
+        val fixture = ContextPageModel(
+            uri = "spotify:$key", type = "playlist", name = "Lantern Dispatches", coverUri = art,
+            ownerName = "Aster Signal", metaLine = "Playlist", complete = true,
+            tracks = (1..32).map { i ->
+                SongsModel(i, if (i == 32) finalTitle else "Signal %02d".format(i), "Quiet Frequencies",
+                    "Aster Signal", art, "spotify:track:fixture$i", durationMs = 180_000)
+            },
+        )
+        seed<ContextViewModel>(key).apply { poke("key", key); poke("_page", Response.Success(fixture)) }
+        shoot("cupertino-fixture-playlist-final", Look.CUPERTINO, beforeCapture = {
+            val list = rule.onNode(
+                SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex),
+            )
+            val wasAutoAdvancing = rule.mainClock.autoAdvance
+            rule.mainClock.autoAdvance = true
+            try {
+                // In this read-only fixture: one header, 32 songs, then the Cupertino footer.
+                // Jump to the footer so the list settles at its end with dock clearance exposed.
+                list.performScrollToIndex(fixture.tracks.size + 1)
+            } finally {
+                rule.mainClock.autoAdvance = wasAutoAdvancing
+            }
+            rule.mainClock.advanceTimeBy(1_500)
+            val row = rule.onNode(hasClickAction() and hasAnyDescendant(hasText(finalTitle)), useUnmergedTree = true)
+            val dock = rule.onNodeWithTag("adaptive-mini-player", useUnmergedTree = true)
+            row.assertIsDisplayed()
+            dock.assertIsDisplayed()
+            val rowBounds = row.fetchSemanticsNode().boundsInRoot
+            val dockBounds = dock.fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("Final playlist row $rowBounds overlaps mini-player $dockBounds", rowBounds.bottom <= dockBounds.top)
+        }) {
+            ImmersiveShell("detail", capped = true) { nav ->
+                com.music.spotui.ui.immersive.screens.ImmersiveContextScreen(nav, "playlist", "fixture")
+            }
+        }
+    }
+
+    @Test fun cupertinoFixtureNowPlayingControls() {
+        val art = cupertinoFixtureArtwork()
+        val modes = com.music.spotui.data.preferences.PlayerModesPref
+        val capsule = com.music.spotui.data.preferences.PlayerCapsulePref
+        val oldModes = modes.on
+        val oldCapsule = capsule.on
+        // Cupertino respects the shared preference. Enable the optional capsule controls
+        // explicitly rather than testing behavior that only Interactive guarantees.
+        modes.set(rule.activity, true)
+        capsule.set(rule.activity, true)
+        try {
+            shoot("cupertino-fixture-now-playing", Look.CUPERTINO, beforeCapture = {
+                listOf(
+                    R.string.immersive_player_previous, R.string.immersive_player_pause, R.string.immersive_player_next,
+                    R.string.immersive_player_shuffle_on, R.string.immersive_player_repeat_all,
+                    R.string.immersive_player_devices, R.string.immersive_player_queue,
+                ).forEach { label ->
+                    rule.onNodeWithContentDescription(rule.activity.getString(label)).assertIsDisplayed()
+                }
+            }) {
+                ImmersivePlayer(
+                    ImmersivePlayerState(title = "The Last Lantern (Late Night Session)", artist = "Aster Signal",
+                        album = "Quiet Frequencies", coverUrl = art, playing = true, positionMs = { 74_000L },
+                        durationMs = 220_000, shuffle = true, repeatMode = ImmersiveRepeat.ALL,
+                        contextName = "Lantern Dispatches"),
+                    ImmersivePlayerActions(),
+                    navController = rememberNavController(),
+                )
+            }
+        } finally {
+            modes.set(rule.activity, oldModes)
+            capsule.set(rule.activity, oldCapsule)
         }
     }
 

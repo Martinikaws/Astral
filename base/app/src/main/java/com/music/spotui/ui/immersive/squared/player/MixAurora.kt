@@ -26,6 +26,11 @@ import kotlin.math.sin
  * button (the cover's, in the player; the playlist's, on its page). Empty
  * for Square's own green, violet and teal.
  */
+// Null displays static Mix art without starting the live animation.
+internal val LocalMixPulse = androidx.compose.runtime.staticCompositionLocalOf<(() -> Float)?> {
+    { com.music.spotui.di.LocalPlayer.mixPulse() }
+}
+
 val LocalMixColors = androidx.compose.runtime.compositionLocalOf<List<Color>> { emptyList() }
 
 /**
@@ -42,6 +47,7 @@ fun MixAurora(
     modifier: Modifier = Modifier,
     shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
+    val readPulse = LocalMixPulse.current
     val given = LocalMixColors.current
     val lights = remember(given) { lightsOf(given) }
     val time = remember { mutableFloatStateOf(0f) }
@@ -50,7 +56,7 @@ fun MixAurora(
     // so far times a speed that follows the music, it jumped whenever the
     // music got louder or quieter.
     val turn = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    if (readPulse != null) LaunchedEffect(readPulse) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
@@ -59,7 +65,7 @@ fun MixAurora(
                 time.floatValue += dt
                 // Eased towards the music, never stepped: rising over about a
                 // quarter of a second, settling over nearly one.
-                val heard = com.music.spotui.di.LocalPlayer.mixPulse()
+                val heard = readPulse()
                 val was = level.floatValue
                 val pace = if (heard > was) 4f else 1.1f
                 level.floatValue = was + (heard - was) * (1f - kotlin.math.exp(-pace * dt))

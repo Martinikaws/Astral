@@ -153,10 +153,11 @@ fun ImmersiveTopBar(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     hazeState: HazeState? = LocalImmersiveHaze.current,
+    titleOpacity: () -> Float = collapse,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val controlSize = rememberBarControlSize()
-    val titleShown by remember(collapse) { derivedStateOf { collapse() >= 0.99f } }
+    val titleShown by remember(titleOpacity) { derivedStateOf { titleOpacity() >= 0.99f } }
     Box(modifier = modifier.fillMaxWidth().holdsTouches()) {
         // The glass panel hanging from the top (rounded bottom corners), fading in with the collapse.
         ImmersiveTopGlass(collapse, Modifier.matchParentSize(), hazeState)
@@ -169,7 +170,7 @@ fun ImmersiveTopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // Scrolls once the title has faded in (it is invisible, and still, before).
-                        modifier = Modifier.graphicsLayer { alpha = collapse() }.titleMarquee(enabled = titleShown, iterations = 3),
+                        modifier = Modifier.graphicsLayer { alpha = titleOpacity() }.titleMarquee(enabled = titleShown, iterations = 3),
                     )
                 },
                 {

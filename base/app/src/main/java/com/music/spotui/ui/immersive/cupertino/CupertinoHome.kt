@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -94,24 +95,24 @@ private fun TopPickCard(item: HomeItem, caption: String, subtitle: String, playi
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(bottom = 6.dp),
         )
-        Column(Modifier.fillMaxWidth().immersiveClickable(onClick = onClick, pressedScale = 0.98f).clip(shape).background(block)) {
+        Column(Modifier.fillMaxWidth().immersiveClickable(onClick = onClick, pressedScale = 0.98f).clip(shape).background(cupertinoArtworkFooter(block))) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                 ImmersiveCover(url, Modifier.fillMaxSize(), shape = RectangleShape, border = false)
                 // The playing context: bars over the artwork and the title in the accent, as the other Looks' cards.
                 if (playing) ImmersivePlayingBars(Modifier.align(Alignment.Center))
             }
-            // Fills the rest of the 4:5 card: the artwork is the square, this the quarter under it.
-            Column(Modifier.fillMaxWidth().aspectRatio(4f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            // Keep the artwork square while letting the caption grow with the text scale.
+            Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(
                     text = item.name,
-                    style = Immersive.Body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = if (playing) Immersive.Accent else Color.White),
+                    style = Immersive.Body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
-                        style = Immersive.Caption.copy(color = Color.White.copy(alpha = 0.72f)),
+                        style = Immersive.Caption.copy(color = Color.White.copy(alpha = 0.88f)),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

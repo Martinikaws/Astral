@@ -1,0 +1,5 @@
+<resources>
+    <string name="normal_shuffle_next_start_on">Shuffle will turn on when you start a playlist.</string>
+    <string name="normal_shuffle_next_start_off">Shuffle will turn off when you start a playlist.</string>
+    <string name="normal_shuffle_next_start_unavailable">Could not apply Astral Shuffle to this playlist start.</string>
+</resources>

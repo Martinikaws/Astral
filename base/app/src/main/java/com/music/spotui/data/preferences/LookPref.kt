@@ -63,6 +63,14 @@ enum class Look(
         this == IMMERSIVE || this == GLASSIFY || this == LIQUID_MUSIC || this == STARRY_NIGHT || this == CUPERTINO || this == SQUARED
 
     companion object {
+        val selectable: List<Look> = listOf(IMMERSIVE, SPOTIFUSION, CUPERTINO, SQUARED)
+
+        fun active(look: Look): Look = when (look) {
+            CLASSIC, STARRY_NIGHT, GLASSIFY -> IMMERSIVE
+            LIQUID_MUSIC -> CUPERTINO
+            else -> look
+        }
+
         fun fromKey(key: String?): Look {
             if (key.isNullOrBlank()) return CLASSIC
             val norm = key.trim().lowercase()
@@ -114,6 +122,21 @@ internal object LookMigration {
         val existing = isExistingInstall(p)
         runV2(p)
         runStarryLook(p, existing)
+    }
+
+    /** Normalize retired profiles after completing the historical migrations. */
+    fun runCurrent(p: SharedPreferences) {
+        run(p)
+        val saved = p.getString(LOOK, null)
+        val previous = Look.fromKey(saved)
+        val active = Look.active(previous)
+        if ((saved != null || p.getBoolean(LOOK_CHOSEN, false)) && previous != active) {
+            val edit = p.edit().putString(LOOK, active.name)
+                .remove(PAGE_STYLE).putBoolean(PAGE_STYLE_OVERRIDE, false)
+                .putString(THEME_MODE, if (active == Look.CUPERTINO) "LIQUID_MUSIC" else "STARRY_NIGHT")
+            if (previous == Look.STARRY_NIGHT) edit.putBoolean(STARRY_ENABLED, true)
+            edit.apply()
+        }
     }
 
     /**
@@ -189,11 +212,12 @@ object LookPref {
 
     /** The chosen look, as Compose state: everything reading it redraws when it changes. */
     var look by mutableStateOf(
-        prefs(com.music.spotui.di.Graph.app).also { LookMigration.run(it) }.getString(KEY, null).let(Look::fromKey),
+        prefs(com.music.spotui.di.Graph.app).also { LookMigration.runCurrent(it) }.getString(KEY, null).let(Look::fromKey).let(Look::active),
     )
         private set
 
-    fun set(c: Context, value: Look) {
+    fun set(c: Context, requested: Look) {
+        val value = Look.active(requested)
         look = value
         prefs(c).edit().putString(KEY, value.name).apply()
         PageStylePref.clearOverride(c)

@@ -205,6 +205,13 @@ enum class TrackSort(@StringRes val label: Int) {
     DURATION(R.string.squared_duration),
 }
 
+data class SquaredTrackOrder(val sort: TrackSort, val reversed: Boolean, val query: String) {
+    val asContext get() = sort == TrackSort.ORIGINAL && !reversed && query.isBlank()
+
+    fun apply(tracks: List<CatalogTrack>) = tracks.filter { it.matches(query) }
+        .sortedWith(sort.comparator()).let { if (reversed) it.reversed() else it }
+}
+
 @Composable
 fun SquaredCollectionScreen(
     state: SquaredPlaylistState,
@@ -218,20 +225,16 @@ fun SquaredCollectionScreen(
     mix: Boolean? = null,
     onToggleMix: () -> Unit = {},
     onBack: () -> Unit,
-    /**
-     * Plays the list. The flag says whether what is being played is the context
-     * in its own order — false once the rows are sorted or filtered, when the
-     * queue is a selection out of the playlist rather than the playlist.
-     */
-    onPlay: (List<CatalogTrack>, Int, Boolean) -> Unit,
+    /** The rows on screen, their selected occurrence, and the sort for a later page. */
+    onPlay: (List<CatalogTrack>, Int, SquaredTrackOrder) -> Unit,
     onEnqueue: (CatalogTrack) -> Unit,
-    onShuffle: (List<CatalogTrack>) -> Unit,
+    onShuffle: (List<CatalogTrack>, SquaredTrackOrder) -> Unit,
     /**
      * The page's own play button: the list from the top, in its order, as
      * [onShuffle] is the same list in none. Separate from [onPlay] because a
      * row tapped keeps whatever shuffle the listener has on.
      */
-    onPlayInOrder: (List<CatalogTrack>, Boolean) -> Unit,
+    onPlayInOrder: (List<CatalogTrack>, SquaredTrackOrder) -> Unit,
     /**
      * Opens the track menu, which the app draws rather than this screen.
      *
@@ -328,13 +331,8 @@ fun SquaredCollectionScreen(
     // or searching makes them a selection out of it, and playing that as the
     // context would have Spotify play the playlist's own order instead of the
     // one on screen.
-    // A mixed playlist plays in its own order: its transitions are between
-    // neighbours in that order, and the same songs sorted otherwise have none.
-    // The chosen sort is kept, not cleared, and comes back with the mix off.
-    val shownSort = sort
-    val shownDescending = descending
-
-    val asContext = shownSort == TrackSort.ORIGINAL && !shownDescending && query.isBlank()
+    val order = SquaredTrackOrder(sort, descending, query)
+    val asContext = order.asContext
 
     // Whether the top songs are shown in full.
     //
@@ -346,15 +344,7 @@ fun SquaredCollectionScreen(
 
     // Derived, not stored: keeping a second list in state would leave the two
     // able to disagree after a reload.
-    val visible = remember(state.tracks, query, shownSort, shownDescending) {
-        state.tracks
-            .filter { it.matches(query) }
-            .sortedWith(shownSort.comparator())
-            // Reversed after sorting rather than by a second comparator: the
-            // playlist's own order has no comparator to invert, and turning it
-            // upside down is exactly what "descending" means there too.
-            .let { if (shownDescending) it.reversed() else it }
-    }
+    val visible = remember(state.tracks, order) { order.apply(state.tracks) }
 
     // Taken from *this* screen's cover, not from whatever is playing. The two
     // are usually different things, and colouring an album page after an
@@ -691,8 +681,8 @@ fun SquaredCollectionScreen(
                 topPadding = topPadding,
                 searching = searching,
                 onBack = onBack,
-                onPlay = { visible.takeIf { it.isNotEmpty() }?.let { onPlayInOrder(it, asContext) } },
-                onShuffle = { visible.takeIf { it.isNotEmpty() }?.let(onShuffle) },
+                onPlay = { visible.takeIf { it.isNotEmpty() }?.let { onPlayInOrder(it, order) } },
+                onShuffle = { visible.takeIf { it.isNotEmpty() }?.let { onShuffle(it, order) } },
                 onToggleSearch = {
                     searching = !searching
                     if (!searching) query = ""
@@ -732,11 +722,11 @@ fun SquaredCollectionScreen(
             collapsedHeight = collapsedHeight,
             topPadding = topPadding,
             onBack = onBack,
-            mixOn = mix == true,
+            mixOn = mix == true && asContext,
             onPlay = {
-                visible.takeIf { it.isNotEmpty() }?.let { onPlayInOrder(it, asContext) }
+                visible.takeIf { it.isNotEmpty() }?.let { onPlayInOrder(it, order) }
             },
-            onShuffle = { visible.takeIf { it.isNotEmpty() }?.let(onShuffle) },
+            onShuffle = { visible.takeIf { it.isNotEmpty() }?.let { onShuffle(it, order) } },
             onToggleSearch = {
                 searching = !searching
                 if (!searching) query = ""
@@ -941,7 +931,7 @@ fun SquaredCollectionScreen(
                                 episode = track,
                                 isCurrent = current,
                                 playing = nowPlaying,
-                                onClick = { if (current) onTogglePlay() else onPlay(visible, index, asContext) },
+                                onClick = { if (current) onTogglePlay() else onPlay(listed, index, order) },
                                 onMenu = { onTrackMenu(track) },
                                 showName = state.kind != SquaredDetailKind.SHOW,
                             )
@@ -976,7 +966,7 @@ fun SquaredCollectionScreen(
                             progress = track.takeIf { it.isEpisode && !it.played && it.resumeMs > 0 && it.durationMs > 0 }
                                 ?.let { (it.resumeMs.toFloat() / it.durationMs).coerceIn(0f, 1f) },
                             isCurrent = track.uri == nowPlayingUri,
-                            onClick = { onPlay(visible, index, asContext) },
+                            onClick = { onPlay(listed, index, order) },
                             onMenu = { onTrackMenu(track) },
                         )
                     }
@@ -1150,7 +1140,7 @@ fun SquaredCollectionScreen(
                         if (shelf.tracks.isNotEmpty()) {
                             VideoStrip(
                                 shelf = shelf,
-                                onPlay = { at -> onPlay(shelf.tracks, at, false) },
+                                onPlay = { at -> onPlay(shelf.tracks, at, order) },
                                 onMore = more,
                             )
                         } else {

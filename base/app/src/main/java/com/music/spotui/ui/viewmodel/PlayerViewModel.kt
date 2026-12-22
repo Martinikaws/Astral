@@ -115,9 +115,16 @@ class PlayerViewModel constructor(private val currentSongState: CurrentSongState
     // Shuffle / repeat / like are Spotify's: toggle them in the engine and show
     // the new value right away (the engine status confirms it shortly after).
     fun updateShuffleState(shuffleState : Boolean){
+        val deferred = com.music.spotui.di.AppShuffle.canDefer()
         SongPlayer.setShuffle(shuffleState)
-        currentSongState.shuffle.value = shuffleState
+        if (!deferred) currentSongState.shuffle.value = shuffleState
     }
+    /** An explicit Shuffle-and-Play action already resolved this destination as non-custom. */
+    fun updateShuffleForExplicitStart(on: Boolean) {
+        SongPlayer.setShuffle(on, allowCustom = false)
+        currentSongState.shuffle.value = on
+    }
+
     fun updateRepeatState(repeatState : Boolean){
         SongPlayer.setRepeat(repeatState)
         currentSongState.updateRepeatState(repeatState)

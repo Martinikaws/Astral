@@ -218,6 +218,16 @@
     <string name="smart_shuffle_title">Riproduzione casuale smart</string>
     <string name="smart_shuffle_on">Riproduzione casuale smart: i consigli di Spotify si uniscono alla playlist in ordine casuale.</string>
     <string name="track_sort_added">Data di aggiunta</string>
+    <string name="spotify_order_changed">Spotify ha restituito un elemento diverso nella coda</string>
+    <string name="spotify_queue_different_item">Spotify ha restituito un elemento diverso alla posizione %1$d della coda.</string>
+    <string name="spotify_queue_same_title">Posizione %1$d della coda: il titolo coincide (%2$s), ma Spotify ha restituito un ID brano diverso.</string>
+    <string name="spotify_queue_expected_returned">Posizione %1$d della coda: brano atteso %2$s; Spotify ha restituito %3$s.</string>
+    <string name="spotify_queue_extra_item">Spotify ha restituito un elemento in più alla posizione %1$d della coda.</string>
+    <string name="spotify_order_unknown">Impossibile confermare con Spotify l’ordine della playlist</string>
+    <string name="spotify_order_partially_verified">Coda Spotify avviata come richiesto. Ordine completo non verificato.</string>
+    <string name="spotify_queue_preview">Coda di Spotify\n%1$s</string>
+    <string name="spotify_queue_unknown">Spotify non ha ancora comunicato la coda.</string>
+    <string name="spotify_open_track">Apri “%1$s” in Spotify</string>
     <string name="settings_title">Impostazioni</string>
     <string name="settings_detail">Qualità audio, download, dati, batteria e lingua</string>
     <string name="settings_section_playback">Riproduzione</string>
@@ -817,4 +827,8 @@
     <string name="playlist_copied_only">Copiato in %1$s. Non è stato possibile rimuovere il brano dalla playlist originale.</string>
     <string name="playlist_move_to_top">Sposta in cima</string>
     <string name="playlist_move_to_bottom">Sposta in fondo</string>
+    <string name="source_youtube_link_title">Riproduci un video da un link di YouTube</string>
+    <string name="source_youtube_link_label">URL del video di YouTube</string>
+    <string name="source_youtube_link_invalid">Inserisci un link HTTPS valido a un singolo video di YouTube.</string>
+    <string name="source_youtube_link_continue">Continua</string>
 </resources>

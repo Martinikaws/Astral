@@ -45,17 +45,145 @@ class AudioRouteTest {
         assertNull(AudioRoute.songsFor("d", null) { song("e") })
     }
 
-    @Test fun theQueueKeepsPlayableSongsOnceInOrderWithThePickedOne() {
+    @Test fun theQueueKeepsPlayableOccurrencesInOrderWithThePickedOne() {
         val songs = listOf(song("a"), song("x", playable = false), song(""), song("b"), song("a"), song("c"))
         val (queue, at) = AudioRoute.queue(songs, song("b"))
-        assertEquals(listOf("a", "b", "c"), queue.map { it.spotifyTrackId })
+        assertEquals(listOf("a", "b", "a", "c"), queue.map { it.spotifyTrackId })
         assertEquals(1, at)
         // The picked song stays even when marked unplayable.
         val (q2, at2) = AudioRoute.queue(songs, song("x", playable = false))
-        assertEquals(listOf("a", "x", "b", "c"), q2.map { it.spotifyTrackId })
+        assertEquals(listOf("a", "x", "b", "a", "c"), q2.map { it.spotifyTrackId })
         assertEquals(1, at2)
         // The song alone (a search result, a link).
         assertEquals(listOf(song("z")) to 0, AudioRoute.queue(listOf(song("z")), song("z")))
+    }
+
+    @Test fun playAndTapsUseTheDisplayedOccurrenceAfterFiltering() {
+        val rows = listOf(song("a"), song("x", false), song("b"), song("a"), song("c"))
+        val eligible = rows.filter { it.playable }
+        assertEquals(eligible to 0, AudioRoute.queue(rows, rows.first()))
+        assertEquals(eligible to 2, AudioRoute.queue(rows, rows[3]))
+        val identified = rows.mapIndexed { i, s -> s.copy(rowUid = "row-$i") }
+        val (queue, at) = AudioRoute.queue(identified, identified[3].copy())
+        assertEquals(listOf("row-3", "row-4"), queue.drop(at).map { it.rowUid })
+        val shuffled = com.music.spotui.di.LocalQueueOrder.shuffledWhole(queue, at, { false }) { it.reversed() }
+        assertEquals("row-3", shuffled.first().rowUid)
+        assertEquals(listOf("row-0", "row-2", "row-3", "row-4"), shuffled.map { it.rowUid }.sorted())
+    }
+
+    @Test fun lateAnswerKeepsThePlaylistWhenOnlyTheCurrentSongWasPublished() {
+        val rows = listOf(song("a"), song("b"), song("c"))
+        fun afterTimeout(at: Int, published: List<SongsModel>, shuffle: Boolean = false) =
+            AudioRoute.lateQueue(rows, rows[at], published, shuffle, sameRequest = true)
+
+        assertEquals(rows, afterTimeout(0, rows.take(1)))
+        assertEquals(rows, afterTimeout(0, emptyList()))
+        assertEquals(rows.drop(1), afterTimeout(1, listOf(rows[1])))
+        // A genuine end of the playlist must not wrap.
+        assertEquals(rows.takeLast(1), afterTimeout(2, rows.takeLast(1)))
+        assertEquals(listOf(rows[2], rows[0], rows[1]), afterTimeout(2, rows.takeLast(1), shuffle = true))
+        // An explicitly edited queue takes precedence over what the page showed earlier.
+        val edited = listOf(rows[0], song("x"), rows[2])
+        assertEquals(edited, afterTimeout(0, edited))
+    }
+
+    @Test fun completionAfterLateTakeoverStartsAfterThePickAndNeverReinsertsEarlierRows() {
+        val full = listOf(song("a"), song("b"), song("c"))
+        val partial = full.take(2)
+        val picked = partial[1]
+        val started = AudioRoute.lateQueue(partial, picked, listOf(picked), false, true)!!
+        assertEquals(listOf(picked), started)
+        val additions = AudioRoute.additions(partial, picked, full, shuffle = false)
+        assertEquals(full.drop(1), started + additions)
+        // Completion before takeover produces the very same suffix.
+        assertEquals(started + additions, AudioRoute.lateQueue(full, picked, listOf(picked), false, true))
+    }
+
+    @Test fun fillingAPartialPlaylistKeepsNewOccurrencesWithoutRestoringRemovedRows() {
+        val full = listOf(song("a"), song("b"), song("a"), song("c"), song("b"))
+        val partial = full.take(2)
+        for (shuffle in listOf(false, true)) {
+            assertEquals(full.drop(2), AudioRoute.additions(partial, partial.first(), full, shuffle))
+            assertEquals(emptyList<SongsModel>(), AudioRoute.additions(full, full.first(), full, shuffle))
+        }
+    }
+
+    @Test fun lateAnswerCannotReplaceANewerPlayEvenOfTheSameRecording() {
+        val old = listOf(song("a"), song("b"))
+        val newer = listOf(song("a"), song("c"))
+        var generation = 1
+        var lastAction = 1L
+        val request = AudioRoute.Request(generation, { generation }, { lastAction })
+        request.fallback { generation++ }
+        assertTrue(request())
+        generation++
+        assertFalse(request())
+        assertNull(AudioRoute.lateQueue(old, old.first(), newer, shuffle = false, sameRequest = request()))
+        assertNull(AudioRoute.lateQueue(old, old.first(), listOf(song("x")), shuffle = false, sameRequest = true))
+        val paused = AudioRoute.Request(generation, { generation }, { lastAction })
+        paused.fallback { generation++ }
+        lastAction++
+        assertFalse(paused())
+    }
+
+    @Test fun lateAnswerKeepsTheSelectedOccurrenceEvenWhenItsRecordingAppearsEarlier() {
+        val rows = listOf(song("a"), song("b"), song("a"), song("c"))
+        assertEquals(rows.drop(2), AudioRoute.lateQueue(rows, rows[2], listOf(song("a")), false, true))
+        val withIds = rows.mapIndexed { i, s -> s.copy(rowUid = "row-$i") }
+        assertEquals(withIds.drop(2), AudioRoute.lateQueue(withIds, withIds[2].copy(), listOf(song("a")), false, true))
+    }
+
+    @Test fun delayedSpotifyMappingOnlyAdoptsTheDispatchOfItsOwnPlay() {
+        var route = 0
+        var revision = 0L
+        fun tap() = AudioRoute.Request(++route, { route }, { revision })
+        val first = tap()
+        val delayed = { first.fallback { route++; revision++ } }
+        assertFalse(first.canTakeOver())
+        delayed()
+        assertTrue(first.canTakeOver())
+
+        val old = tap()
+        val dispatchOld = { old.fallback { error("stale dispatch") } }
+        val latest = tap() // Same track, same playlist, different sort.
+        dispatchOld()
+        assertFalse(old.canTakeOver())
+        assertTrue(latest())
+        assertFalse(first.canTakeOver())
+    }
+
+    @Test fun aCompletedPageExtendsOnlyTheMatchingPublishedSuffix() {
+        val rows = listOf(song("a"), song("b"), song("c"), song("d"))
+        assertEquals(rows, AudioRoute.lateQueue(rows, rows.first(), rows.take(2), false, true))
+        assertEquals(rows.drop(1), AudioRoute.lateQueue(rows, rows[1], rows.subList(1, 3), false, true))
+        val edited = listOf(rows[1], song("x"))
+        assertEquals(edited, AudioRoute.lateQueue(rows, rows[1], edited, false, true))
+    }
+
+    @Test fun pauseOrTransferWhileMappingInvalidatesEvenTheInitialDispatch() {
+        var revision = 0L
+        val pending = AudioRoute.Request(1, { 1 }, { revision })
+        revision++
+        pending.fallback { error("user already changed playback") }
+        assertFalse(pending.canTakeOver())
+        pending.startLocal { error("user already changed playback") }
+        assertFalse(pending.ownsQueue())
+    }
+
+    @Test fun onlyTheStillActivePartialPlayCanCompleteItsQueueOnce() {
+        var route = 0
+        fun tap() = AudioRoute.Request(++route, { route }, { 0L })
+        val stale = tap()
+        val first = tap()
+        stale.startLocal { error("stale resolution") }
+        assertFalse(stale.ownsQueue())
+        first.startLocal { route++ } // pauseEngineForLocal advances the route counter.
+        assertTrue(first.ownsQueue())
+        val second = tap() // The original completion is still mapping the same URI.
+        second.startLocal { route++ }
+        assertFalse(first.claimCompletion())
+        assertTrue(second.claimCompletion())
+        assertFalse(second.claimCompletion())
     }
 
     private class Refused(val code: Int) : java.io.IOException("HTTP $code")

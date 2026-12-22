@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import com.music.spotui.ui.immersive.shell.immersiveGlassSurface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -398,11 +399,14 @@ private fun pillWidth(segments: Int): Dp = PILL_SEGMENT_WIDTH * segments + 1.dp 
  */
 @Composable
 private fun Pill(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val cupertino = com.music.spotui.ui.immersive.cupertino.isCupertino()
+    val material = if (cupertino) Modifier.immersiveGlassSurface(CircleShape, liquid = false)
+        else Modifier.background(LocalPlayerTint.current.copy(alpha = 0.12f))
     Row(
         modifier = Modifier
             .height(BOTTOM_ACTION_SIZE)
             .clip(CircleShape)
-            .background(LocalPlayerTint.current.copy(alpha = 0.12f))
+            .then(material)
             .animateContentSize(
                 animationSpec = com.music.spotui.ui.immersive.motion.ImmersiveMotion.chromeSpring(),
             ),
@@ -515,8 +519,12 @@ internal fun PlayerActionRow(
     onOpenDevices: () -> Unit,
     onToggleSmartShuffle: (() -> Unit)? = null,
 ) {
-    val modes = com.music.spotui.data.preferences.PlayerModesPref.on
-    val capsule = com.music.spotui.data.preferences.PlayerCapsulePref.shown
+    // Interactive keeps these transport actions reachable even if the optional player capsule
+    // was disabled in an older build or while using another look.
+    val interactive = com.music.spotui.ui.look.LocalLook.current ==
+        com.music.spotui.data.preferences.Look.IMMERSIVE
+    val modes = interactive || com.music.spotui.data.preferences.PlayerModesPref.on
+    val capsule = interactive || com.music.spotui.data.preferences.PlayerCapsulePref.shown
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val widestRow = BOTTOM_ACTION_SIZE * 2 + pillWidth(if (modes) 3 else 2)
         val edgeInset = ((maxWidth - widestRow) / 4).coerceAtLeast(0.dp)

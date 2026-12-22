@@ -1222,7 +1222,7 @@ private fun LookPage(back: () -> Unit) {
     val liquidRefraction by com.music.spotui.data.preferences.AstralThemePref.liquidGlassRefraction.collectAsStateWithLifecycle()
     ImmersivePage(title = stringResource(R.string.settings_look_title), onBack = back) {
         immersiveGroup("choices") {
-            for (l in com.music.spotui.data.preferences.Look.entries) {
+            for (l in com.music.spotui.data.preferences.Look.selectable) {
                 row {
                     ImmersiveChoiceRow(
                         l.label,
@@ -1423,6 +1423,7 @@ internal fun AccountsPage(back: () -> Unit) {
     if (passReceive) com.music.spotui.pass.PassReceiveDialog { passReceive = false }
     val isTv = remember { ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) }
     ImmersivePage(title = stringResource(R.string.accounts_title), onBack = back) {
+        immersiveGroup("playback-source") { row { com.music.spotui.ui.components.PlaybackSourceSettings() } }
         // The account provider: where extension plays are counted and the library is read from (one at a time).
         immersiveGroup("account", headerRes = R.string.settings_account_provider_title, footerRes = R.string.settings_account_provider_detail) {
             for (id in app.myspoti.api.account.AccountProviders.OFFERED) row {

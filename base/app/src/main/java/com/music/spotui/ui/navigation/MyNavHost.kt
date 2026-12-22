@@ -486,8 +486,13 @@ private fun NavGraphBuilder.page(
         // Large windows: detail pages (album, playlist, artist, settings…) keep a readable width,
         // centred, instead of rows 2000 px wide; the tab pages and grids use the whole width
         // (more columns). The inner box is always there, so a resize never rebuilds the page.
+        val route = entry.destination.route?.substringBefore('/')?.substringBefore('?')
+        val playlistWidth = if (route == Routes.Playlist.route &&
+            com.music.spotui.ui.look.LocalLook.current == com.music.spotui.data.preferences.Look.SQUARED
+        ) com.music.spotui.ui.immersive.squared.SquaredTabletContentMaxWidth
+        else com.music.spotui.ui.components.WindowSize.MaxPageWidth
         val capped = com.music.spotui.ui.components.windowSize().large &&
-            entry.destination.route?.substringBefore('/')?.substringBefore('?') !in FullWidthRoutes
+            route !in FullWidthRoutes
         val pageBg = pageBackgroundVeil(immersive)
         Box(Modifier.fillMaxSize()
             .then(if (fade == null) Modifier else Modifier.graphicsLayer { this.alpha = fade.value })
@@ -495,7 +500,7 @@ private fun NavGraphBuilder.page(
             Box(
                 Modifier.fillMaxHeight().then(
                     if (capped) Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
-                        .widthIn(max = com.music.spotui.ui.components.WindowSize.MaxPageWidth)
+                        .widthIn(max = playlistWidth)
                     else Modifier.fillMaxWidth()
                 )
             ) { scope.content(entry) }

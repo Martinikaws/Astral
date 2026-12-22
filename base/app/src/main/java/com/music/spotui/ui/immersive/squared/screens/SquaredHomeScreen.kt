@@ -851,6 +851,7 @@ private fun ArtistCell(artist: SearchItem, modifier: Modifier = Modifier, onClic
         Text(
             artist.title,
             style = MaterialTheme.typography.bodyMedium,
+            color = Ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -880,6 +881,7 @@ private fun ArtistTile(artist: SearchItem, onClick: () -> Unit) {
         Text(
             artist.title,
             style = MaterialTheme.typography.bodyMedium,
+            color = Ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -909,6 +911,7 @@ private fun PlaylistTile(playlist: CatalogPlaylist, onClick: () -> Unit) {
         Text(
             playlist.name,
             style = MaterialTheme.typography.titleMedium,
+            color = Ink,
             // One line where there is something written under it, or the two
             // together push the next shelf off its own baseline.
             maxLines = if (playlist.subtitle == null) 2 else 1,
@@ -949,6 +952,7 @@ private fun TrackTile(track: CatalogTrack, onClick: () -> Unit) {
         Text(
             track.name,
             style = MaterialTheme.typography.titleMedium,
+            color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
@@ -1056,6 +1060,7 @@ private fun FeedTile(item: SearchItem, onClick: () -> Unit) {
         Text(
             item.title,
             style = MaterialTheme.typography.titleMedium,
+            color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
@@ -1102,7 +1107,7 @@ private fun Heading(text: String, strapline: String? = null, top: androidx.compo
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
-        Text(text, style = MaterialTheme.typography.headlineLarge)
+        Text(text, style = MaterialTheme.typography.headlineLarge, color = Ink)
     }
 }
 
@@ -1163,6 +1168,7 @@ private fun QuickPickRow(track: CatalogTrack, onClick: () -> Unit) {
             Text(
                 track.name,
                 style = MaterialTheme.typography.titleMedium,
+                color = Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

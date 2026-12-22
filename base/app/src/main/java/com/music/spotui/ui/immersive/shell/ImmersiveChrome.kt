@@ -151,6 +151,7 @@ private val CHROME_GAP = 8.dp
 private val MINI_MARGIN = 14.dp
 /** Large windows: the mini player beside the tab bar, never wider than this. */
 private val LargeMiniPlayerWidth = 560.dp
+
 /** ...and never narrower than this while there is room: under it the title shows a word or two. */
 private val MIN_ROW_MINI_PLAYER = 360.dp
 private val TAB_INSET = Immersive.Gutter - MINI_MARGIN
@@ -210,7 +211,10 @@ fun ImmersiveBottomChrome(
     }
     val chrome = LocalImmersiveChrome.current
     val reduceMotion = rememberReduceMotion()
-    val minimized = chrome?.minimized == true
+    val cupertino = com.music.spotui.ui.look.LocalLook.current ==
+        com.music.spotui.data.preferences.Look.CUPERTINO
+    // Keep the dedicated Search destination directly reachable in Cupertino.
+    val minimized = com.music.spotui.ui.immersive.cupertino.shouldMinimizeImmersiveChrome(chrome?.minimized == true, cupertino)
 
     // A new page starts at its top, with everything showing.
     val route = navController.currentBackStackEntryAsState().value?.destination?.route

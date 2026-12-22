@@ -28,6 +28,7 @@ import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.ContextPageModel
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.di.Graph
+import com.music.spotui.di.PlaylistView
 import com.music.spotui.automix.SpotifyMixChoice
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.components.AlbumOptionsSheet
@@ -71,7 +72,6 @@ fun SquaredCollectionHost(navController: NavController, type: String, id: String
     val kind = if (type == "album") SquaredDetailKind.ALBUM else SquaredDetailKind.PLAYLIST
 
     val page = (resp as? Response.Success)?.data
-    val byTrack = remember(page) { page?.tracks.orEmpty().indexedByTrack() }
     val byRec = remember(recs) { recs.orEmpty().indexedByTrack() }
     val state = remember(resp, saved, editable, kind) {
         when (val r = resp) {
@@ -137,7 +137,7 @@ fun SquaredCollectionHost(navController: NavController, type: String, id: String
     }
     val nowPlaying by SongPlayer.nowPlaying
     val songOf: (CatalogTrack) -> SongsModel? = { track ->
-        byTrack[trackKey(track.uri, track.rowUid)] ?: byRec[trackKey(track.uri, track.rowUid)]
+        page?.tracks?.getOrNull(track.sourceIndex) ?: byRec[trackKey(track.uri, track.rowUid)]
     }
     SquaredCollectionScreen(
         state = state,
@@ -150,30 +150,22 @@ fun SquaredCollectionHost(navController: NavController, type: String, id: String
         mix = page?.uri?.takeIf { it.startsWith("spotify:playlist:") && SpotifyMixChoice.isMixed(it) }?.let(SpotifyMixChoice::on),
         onToggleMix = { page?.let { SpotifyMixChoice.toggle(it.uri) } },
         onBack = { navController.navigateUp() },
-        onPlay = { list, index, inOrder ->
-            val song = list.getOrNull(index)?.let(songOf)
-            if (song != null && page != null) {
-                if (inOrder) vm.play(page, song)
-                else SongPlayer.playSong(song.url, context, contextUri = page.uri, songs = list.mapNotNull(songOf))
-            }
+        onPlay = { list, index, order ->
+            if (page != null) vm.play(page, page.squaredView(list, order), index)
         },
         onEnqueue = { track -> songOf(track)?.let { SongPlayer.queueSongs(listOf(it), next = false) {} } },
-        onShuffle = { list ->
+        onShuffle = { list, order ->
             val songs = list.mapNotNull(songOf)
             if (page != null && nowPlaying.contextUri == page.uri && nowPlaying.uri.isNotBlank()) {
-                SmartShuffle.tap(page.uri, playerVm.shuffleState.value, playerVm::updateShuffleState)
+                SmartShuffle.tap(page.uri, com.music.spotui.di.AppShuffle.controlOn(playerVm.shuffleState.value), playerVm::updateShuffleState)
             } else if (page != null && songs.size == page.tracks.size && songs.isNotEmpty()) {
                 if (SmartShuffle.on.value == page.uri) SmartShuffle.on.value = null
-                playerVm.updateShuffleState(true)
-                vm.play(page, songs.random())
+                if (!com.music.spotui.di.AppShuffle.chooseForStart(page.uri)) playerVm.updateShuffleForExplicitStart(true)
+                vm.play(page, page.squaredView(list, order), songs.indices.random())
             } else SongPlayer.shufflePlay(songs)
         },
-        onPlayInOrder = { list, inOrder ->
-            val songs = list.mapNotNull(songOf)
-            val first = songs.firstOrNull()
-            if (first != null && page != null) {
-                if (inOrder) vm.play(page, first) else SongPlayer.playSong(first.url, context, contextUri = page.uri, songs = songs)
-            }
+        onPlayInOrder = { list, order ->
+            if (page != null) vm.play(page, page.squaredView(list, order), 0)
         },
         onTrackMenu = { track -> menuSong = songOf(track) },
         onOpenItem = { navController.openSquared(it.uri, it.title, it.subtitle) },
@@ -215,7 +207,7 @@ fun SquaredAlbumHost(navController: NavController, name: String, artist: String,
         contentPadding = rememberSquaredContentPadding(),
         nowPlayingUri = null,
         onBack = { navController.navigateUp() },
-        onPlay = { _, _, _ -> }, onEnqueue = {}, onShuffle = {}, onPlayInOrder = { _, _ -> },
+        onPlay = { _, _, _ -> }, onEnqueue = {}, onShuffle = { _, _ -> }, onPlayInOrder = { _, _ -> },
         onTrackMenu = {},
     )
 }
@@ -286,7 +278,7 @@ fun SquaredArtistHost(navController: NavController, name: String, id: String) {
             }
         },
         onEnqueue = { t -> byTrack[t.uri]?.let { SongPlayer.queueSongs(listOf(it), next = false) {} } },
-        onShuffle = { list -> SongPlayer.shufflePlay(list.mapNotNull { byTrack[it.uri] }.ifEmpty { songs }) },
+        onShuffle = { list, _ -> SongPlayer.shufflePlay(list.mapNotNull { byTrack[it.uri] }.ifEmpty { songs }) },
         onPlayInOrder = { list, _ ->
             val l = list.mapNotNull { byTrack[it.uri] }.ifEmpty { songs }
             l.firstOrNull()?.let { SongPlayer.playSong(it.url, context, songs = l) }
@@ -342,12 +334,24 @@ fun SquaredShowHost(navController: NavController, showId: String, showName: Stri
             list.getOrNull(index)?.let { byTrack[it.uri] }?.let { SongPlayer.playSong(it.url, context, songs = listOf(it), alone = true) }
         },
         onEnqueue = { t -> byTrack[t.uri]?.let { SongPlayer.queueSongs(listOf(it), next = false) {} } },
-        onShuffle = { list -> list.firstOrNull()?.let { byTrack[it.uri] }?.let { SongPlayer.playSong(it.url, context, songs = listOf(it), alone = true) } },
+        onShuffle = { list, _ -> list.firstOrNull()?.let { byTrack[it.uri] }?.let { SongPlayer.playSong(it.url, context, songs = listOf(it), alone = true) } },
         onPlayInOrder = { list, _ -> list.firstOrNull()?.let { byTrack[it.uri] }?.let { SongPlayer.playSong(it.url, context, songs = listOf(it), alone = true) } },
         onTrackMenu = { t -> menuSong = byTrack[t.uri] },
         onOpenItem = { navController.openSquared(it.uri, it.title, it.subtitle) },
         onToggleFollow = { vm.setFollow(showId, !following) },
     )
+}
+
+private fun List<SongsModel>.collectionTracks() = mapIndexed { index, song ->
+    song.toCatalogTrack().copy(sourceIndex = index)
+}
+
+internal fun ContextPageModel.squaredView(visible: List<CatalogTrack>, order: SquaredTrackOrder): PlaylistView {
+    val rows = visible.map { tracks[it.sourceIndex] }
+    val name = if (order.sort == TrackSort.ORIGINAL) "CUSTOM" else order.sort.name
+    return PlaylistView(this, rows, name, order.reversed, order.query) { all ->
+        order.apply(all.collectionTracks()).map { all[it.sourceIndex] }
+    }
 }
 
 /** A collection page of Astral as the state Square's page draws. */
@@ -356,7 +360,7 @@ internal fun ContextPageModel.toCollectionState(kind: SquaredDetailKind, saved: 
         uri = uri,
         name = name,
         artworkUrl = coverUri.takeIf { it.isNotBlank() },
-        tracks = tracks.map { it.toCatalogTrack() },
+        tracks = tracks.collectionTracks(),
         loadingMore = !complete,
         kind = kind,
         description = description,

@@ -47,8 +47,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SquaredLibraryHost(navController: NavController) {
     val vm: LibraryViewModel = viewModel()
-    val entries by vm.entries.collectAsState()
-    val followedArtists by vm.followedArtists.collectAsState()
+    val providerEntries by vm.entries.collectAsState()
+    val entries = com.music.spotui.ui.components.visibleProviderLibrary(providerEntries)
+    val spotifyArtists by vm.followedArtists.collectAsState()
+    val followedArtists = if (com.music.spotui.ui.components.showsSpotifyLibrary) spotifyArtists else emptyList()
     val showsLoad by vm.followedShows.collectAsState()
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -115,6 +117,7 @@ fun SquaredLibraryHost(navController: NavController) {
         state = state,
         contentPadding = rememberSquaredContentPadding(),
         onRetry = { vm.load() },
+        sourceControls = { com.music.spotui.ui.components.LibrarySourceControls(providerEntries) },
         onOpenPlaylist = { navController.openSquared(it.uri, it.name, it.subtitle.orEmpty()) },
         playlistOrder = emptyList(),
         pinned = remember(all) { all.filter { it.pinned }.map { it.toCatalogPlaylist().uri } },
@@ -124,9 +127,9 @@ fun SquaredLibraryHost(navController: NavController) {
         artists = remember(followedArtists) { followedArtists.map { it.toSearchItem() } },
         onOpenArtist = { navController.openSquared(it.uri, it.title, it.subtitle) },
         albums = remember(albums) { albums.map { it.toCatalogPlaylist() } },
-        podcasts = remember(showsLoad) {
+        podcasts = if (com.music.spotui.ui.components.showsSpotifyLibrary) remember(showsLoad) {
             (showsLoad as? Response.Success)?.data.orEmpty().map { it.toShowTile() }
-        },
+        } else emptyList(),
         songs = remember(all) {
             val ids = setOf(Api.HomeCache.LIKED_SONGS_ID, Api.HomeCache.LOCAL_FILES_ID, Api.HomeCache.DOWNLOADS_ID)
             all.filter { it.spotifyId in ids }.map { it.toCatalogPlaylist() }

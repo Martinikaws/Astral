@@ -1301,7 +1301,8 @@ fun PlayerFull(
                     onLongClickLabel = if (canSmartShuffle) stringResource(R.string.smart_shuffle_title) else null,
                     onLongClick = if (canSmartShuffle) { { SmartShuffle.toggleForPlayer(context) } } else null,
                     onClick = {
-                        SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri, playerViewModel.shuffleState.value, playerViewModel::updateShuffleState)
+                        SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri,
+                            com.music.spotui.di.AppShuffle.controlOn(playerViewModel.shuffleState.value), playerViewModel::updateShuffleState)
                     },
                 )
                 .wrapContentSize()

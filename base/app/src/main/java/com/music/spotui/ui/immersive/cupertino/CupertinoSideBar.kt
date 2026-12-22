@@ -68,7 +68,9 @@ import com.music.spotui.ui.immersive.shell.tabLabel
 import com.music.spotui.ui.navigation.Routes
 
 /** The sidebar's column: the panel, its margin included. */
-val CupertinoSideBarWidth = 264.dp
+internal fun shouldMinimizeImmersiveChrome(requested: Boolean, cupertino: Boolean) = requested && !cupertino
+
+internal fun cupertinoSidebarWidth(windowWidthDp: Int) = (windowWidthDp * 0.27f).coerceIn(180f, 272f).dp
 
 private val PanelMargin = 12.dp
 private val PanelShape = RoundedCornerShape(26.dp)
@@ -93,10 +95,11 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
     }
     val libraryKind = CupertinoNav.libraryKind
     val onLibrary = tabs.selectedTab == Routes.Library.route
+    val sidebarWidth = cupertinoSidebarWidth(com.music.spotui.ui.components.windowSize().widthDp)
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(CupertinoSideBarWidth)
+            .width(sidebarWidth)
             // The same veil the pages draw, so no bare backdrop strip shows beside them.
             .background(com.music.spotui.ui.navigation.pageBackgroundVeil(immersive = true))
             .statusBarsPadding()
@@ -107,7 +110,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(CupertinoSideBarWidth - PanelMargin - 4.dp)
+                .fillMaxWidth().padding(end = 4.dp)
                 .immersiveGlassSurface(PanelShape, liquid = false)
                 .clip(PanelShape)
                 .verticalScroll(rememberScrollState())

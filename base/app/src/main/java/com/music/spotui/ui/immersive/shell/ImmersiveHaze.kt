@@ -128,6 +128,15 @@ internal fun Modifier.immersiveGlassSurface(
     interactionSource: androidx.compose.foundation.interaction.InteractionSource? = null,
 ): Modifier {
     val page = LocalImmersiveBackdrop.current
+    val cupertino = com.music.spotui.ui.look.LocalLook.current ==
+        com.music.spotui.data.preferences.Look.CUPERTINO
+    val reduceMotion = cupertino && com.music.spotui.ui.look.rememberReduceMotion()
+    if (reduceMotion || (cupertino && state == null)) {
+        // Keep controls legible before capture or with motion effects reduced.
+        return this.clip(shape)
+            .background(Color(0xFF232329))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+    }
     val press = rememberGlassPress(interactionSource)
     if (liquid && page != null && state != null && state === LocalImmersiveHaze.current) {
         // Not clipped here: the glass clips itself, and its shadow falls outside the shape.
@@ -143,5 +152,9 @@ internal fun Modifier.immersiveGlassSurface(
         )
         .clip(shape)
         .then(if (state != null) Modifier.immersiveFrost(state) else Modifier.background(Immersive.GlassFill))
+        .then(
+            if (cupertino && !liquid) Modifier.background(Color(0xCC232329))
+            else Modifier,
+        )
         .border(1.dp, Immersive.GlassEdge, shape)
 }

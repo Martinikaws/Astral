@@ -110,7 +110,7 @@ fun App() {
         com.music.spotui.ui.immersive.shell.LiquidGlassAvailability.AVAILABLE
     val liquidGlass = when (look) {
         com.music.spotui.data.preferences.Look.LIQUID_MUSIC, com.music.spotui.data.preferences.Look.CUPERTINO, com.music.spotui.data.preferences.Look.SQUARED -> liquidRefraction && liquidAvailable
-        com.music.spotui.data.preferences.Look.IMMERSIVE -> baseLiquidGlass
+        com.music.spotui.data.preferences.Look.IMMERSIVE -> liquidAvailable && (baseLiquidGlass || liquidRefraction)
         else -> false
     }
     val frostPage = immersive && !liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

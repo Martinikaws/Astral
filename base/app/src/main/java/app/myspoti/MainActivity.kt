@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         val compose = ComposeView(this).apply {
             setContent {
                 SpotuiTheme { com.music.spotui.ui.look.ProvideLook { com.music.spotui.ui.components.ProvideWindowSize {
+                    if (!tv) com.music.spotui.ui.components.SourcePlaybackDialog()
                     val orientation = com.music.spotui.data.preferences.OrientationPref.mode
                     // Re-checked when the window changes (unfolded, moved to DeX, split screen).
                     val config = androidx.compose.ui.platform.LocalConfiguration.current
@@ -168,7 +169,13 @@ class MainActivity : AppCompatActivity() {
                             entry == com.music.spotui.ui.screens.Entry.SETUP -> com.music.spotui.ui.screens.SetupScreen(
                                 onDone = { setupNeeded = false },
                             )
-                            entry == com.music.spotui.ui.screens.Entry.APP -> if (tv) com.music.spotui.ui.tv.TvApp() else App()
+                            entry == com.music.spotui.ui.screens.Entry.APP -> if (tv) com.music.spotui.ui.tv.TvApp() else {
+                                App()
+                                // Source confirmation takes priority while both notices are pending.
+                                if (com.music.spotui.ui.components.SourceHandoff.pending == null) {
+                                    com.music.spotui.ui.components.PlaylistOrderNotice()
+                                }
+                            }
                             entry == com.music.spotui.ui.screens.Entry.CONNECTING -> ConnectingScreen()
                             entry == com.music.spotui.ui.screens.Entry.ACCOUNT -> com.music.spotui.ui.screens.AccountChoiceScreen(
                                 onBack = { choosingAccount = false },

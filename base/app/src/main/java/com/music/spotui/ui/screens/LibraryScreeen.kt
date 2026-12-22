@@ -119,7 +119,8 @@ import com.music.spotui.ui.viewmodel.LibraryViewModel
 fun LibraryScreen(navController: NavController) {
 
     val libraryViewModel: LibraryViewModel = viewModel()
-    val entries by libraryViewModel.entries.collectAsState()
+    val providerEntries by libraryViewModel.entries.collectAsState()
+    val entries = com.music.spotui.ui.components.visibleProviderLibrary(providerEntries)
     // The first lists of the library load in the background, ready before a tap.
     androidx.compose.runtime.LaunchedEffect((entries as? Response.Success)?.data?.take(8)?.map { it.spotifyId }) {
         val top = (entries as? Response.Success)?.data.orEmpty().take(8).mapNotNull { e ->
@@ -224,6 +225,7 @@ fun LibraryScreen(navController: NavController) {
             }
         }
 
+        com.music.spotui.ui.components.LibrarySourceControls(providerEntries)
         LibraryChipRow(chip) { chip = com.music.spotui.data.local.LibraryChips.toggle(chip, it) }
 
         // Grid/list switch, like the icon at the top-right of Spotify's library.
@@ -289,9 +291,10 @@ fun LibraryScreen(navController: NavController) {
             }
         }
 
-        val followedArtists by libraryViewModel.followedArtists.collectAsState()
+        val spotifyArtists by libraryViewModel.followedArtists.collectAsState()
+        val followedArtists = if (com.music.spotui.ui.components.showsSpotifyLibrary) spotifyArtists else emptyList()
         val showsLoad by libraryViewModel.followedShows.collectAsState()
-        val followedShows = (showsLoad as? Response.Success)?.data.orEmpty()
+        val followedShows = if (com.music.spotui.ui.components.showsSpotifyLibrary) (showsLoad as? Response.Success)?.data.orEmpty() else emptyList()
         // The shows are only read once the Podcasts chip is chosen.
         androidx.compose.runtime.LaunchedEffect(chip) {
             if (chip == com.music.spotui.data.local.LibraryChip.PODCASTS) libraryViewModel.loadFollowedShows()

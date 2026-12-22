@@ -93,7 +93,7 @@ import kotlin.math.abs
 class LookOffer(val onKeep: () -> Unit)
 
 /**
- * Onboarding / Settings Look chooser: all the unified Looks ([Look.entries]) over a live preview
+ * Onboarding / Settings Look chooser: all the unified Looks ([Look.selectable]) over a live preview
  * that plays the demo song in the chosen look. Saved immediately when tapped or swiped.
  */
 @Composable
@@ -206,7 +206,7 @@ fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
                             if (abs(dx) > viewConfiguration.touchSlop || abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) moved = true
                             change.consume()
                         }
-                        val all = Look.entries
+                        val all = Look.selectable
                         val idx = all.indexOf(look).coerceAtLeast(0)
                         when {
                             !moved -> paused = !paused
@@ -427,7 +427,7 @@ private fun LookSegments(
     modifier: Modifier = Modifier,
     vertical: Boolean = false,
 ) {
-    val all = Look.entries
+    val all = Look.selectable
     val listState = rememberLazyListState()
     LaunchedEffect(look) {
         val idx = all.indexOf(look).coerceAtLeast(0)
