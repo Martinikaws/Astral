@@ -2,6 +2,12 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## Unreleased
+
+### Fixed
+
+- **Squared Look**: an artist's page no longer crashes when Spotify lists the same release twice in one row, such as "Appears on".
+
 ## v1.1.13
 
 ### Improvements

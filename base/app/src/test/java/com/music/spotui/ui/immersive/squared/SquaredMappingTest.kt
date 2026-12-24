@@ -1,5 +1,8 @@
 package com.music.spotui.ui.immersive.squared
 
+import com.music.spotui.data.entity.AlbumsModel
+import com.music.spotui.data.entity.ArtistOverviewModel
+import com.music.spotui.data.entity.ArtistsModel
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.local.ListenHistory
 import com.music.spotui.ui.immersive.squared.model.CatalogPlaylist
@@ -15,6 +18,7 @@ import com.music.spotui.ui.immersive.squared.model.recentTracks
 import com.music.spotui.ui.immersive.squared.model.sortedByRecentlyOpened
 import com.music.spotui.ui.immersive.squared.model.toCatalogTrack
 import com.music.spotui.ui.immersive.squared.model.toListeningEvent
+import com.music.spotui.ui.immersive.squared.model.toState
 import com.music.spotui.ui.immersive.squared.model.withLikedSecond
 import com.music.spotui.ui.immersive.squared.model.withPinnedFirst
 import java.time.YearMonth
@@ -141,6 +145,21 @@ class SquaredMappingTest {
         atMs = at, key = key, title = "t$key", artist = artist, album = "al", cover = "", playedMs = ms,
         source = ListenHistory.Source.SPOTIFY,
     )
+
+    @Test fun artistRowsHoldEachEntryOnce() {
+        fun album(id: String, type: String) = AlbumsModel(1, "Ada", "c", "Rec $id", "2020", spotifyId = id, type = type)
+        val state = ArtistOverviewModel(
+            id = "A1",
+            name = "Ada",
+            popularReleases = listOf(album("L1", "ALBUM"), album("L1", "ALBUM"), album("S1", "SINGLE"), album("S1", "SINGLE")),
+            appearsOn = listOf(album("C1", "COMPILATION"), album("C2", "ALBUM"), album("C1", "COMPILATION")),
+            relatedArtists = listOf(ArtistsModel("Bo", "c", "B1"), ArtistsModel("Bo", "c", "B1")),
+        ).toState("spotify:artist:A1")
+        assertEquals(listOf("spotify:album:L1"), state.albums.map { it.uri })
+        assertEquals(listOf("spotify:album:S1"), state.singles.map { it.uri })
+        assertEquals(listOf("spotify:album:C1", "spotify:album:C2"), state.appearsOn.map { it.uri })
+        assertEquals(listOf("spotify:artist:B1"), state.relatedArtists.map { it.uri })
+    }
 
     @Test fun recentTracksAreNewestFirstAndDistinct() {
         val tracks: List<CatalogTrack> = recentTracks(
