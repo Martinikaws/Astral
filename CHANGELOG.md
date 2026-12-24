@@ -2,6 +2,12 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## Unreleased
+
+### New
+
+- **Keep song controls on fullscreen lyrics** in the Squared Look. When the lyrics take over the screen, the seek bar, shuffle and repeat stay with play and skip. Off by default, in the lyrics settings.
+
 ## v1.1.13
 
 ### Improvements
