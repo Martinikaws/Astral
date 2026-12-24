@@ -149,7 +149,7 @@ class AudioBridgeServer(
                             false
                         } else {
                             val clientThread = Thread(
-                                { handleClient(client) },
+                                { audioPriority(); handleClient(client) },
                                 "SoloistAudioClient",
                             ).apply {
                                 isDaemon = true
@@ -169,6 +169,15 @@ class AudioBridgeServer(
         } finally {
             runCatching { bound.close() }
         }
+    }
+
+    /**
+     * The threads that carry the sound (the socket's reader and the track's writer) run at Android's
+     * audio priority: at the default one they compete with everything the phone starts as the screen
+     * comes on, and the track can run dry.
+     */
+    private fun audioPriority() {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
     }
 
     private fun stopActiveClient() {
@@ -674,7 +683,7 @@ class AudioBridgeServer(
         private var timingThread: Thread? = null
 
         fun start() {
-            writerThread = Thread({ writerLoop() }, "SoloistAudioWriter").apply {
+            writerThread = Thread({ audioPriority(); writerLoop() }, "SoloistAudioWriter").apply {
                 isDaemon = true
                 start()
             }

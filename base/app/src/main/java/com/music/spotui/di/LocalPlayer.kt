@@ -85,6 +85,17 @@ object LocalPlayer {
         // The speed and the silence skipping of the settings (the fading-out copy too: both are heard).
         .also(::tune)
         .also { p -> lastSegueStage?.let { segueStages[p] = it } }
+        .also { it.addAnalyticsListener(Underruns) }
+
+    /** The AudioTrack ran dry (heard as a crackle or a gap): in the log. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private object Underruns : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioUnderrun(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long,
+        ) = app.myspoti.host.android.Logbook.logEvery("local-underrun", 5_000,
+            "local: audio underrun: buffer $bufferSizeMs ms, last fed $elapsedSinceLastFeedMs ms ago")
+    }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     internal fun buildPreviewDeck(): Pair<ExoPlayer, com.music.spotui.automix.SegueProcessor> {
@@ -113,7 +124,7 @@ object LocalPlayer {
             val builder = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioTrackBufferSizeProvider(PCM_BUFFER)
+                .setAudioTrackBufferSizeProvider(app.myspoti.engine.android.PcmBuffer.provider)
             val stage = com.music.spotui.automix.SegueProcessor()
             lastSegueStage = stage
             return com.music.spotui.automix.SegueSink(builder.setAudioProcessors(arrayOf(stage, KaraokeProcessor(), EqualizerProcessor(), ReverbProcessor(), SpatialProcessor())).build(), stage)
@@ -127,18 +138,6 @@ object LocalPlayer {
     private object Renderers : AudioRenderers() {
         init { setEnableAudioTrackPlaybackParams(true) }
     }
-
-    /**
-     * Half a second of decoded sound ahead in the AudioTrack (Media3 keeps a quarter by default, often
-     * less than that on its own factor). Reported: crackles and stutters with the screen locked, only
-     * the screen on kept it clean. The phone then runs the player's thread on slow cores and wakes it
-     * late; with the equalizer, the spatial stage or AutoMix on (no offload) a quarter of a second ran
-     * dry. The cost is that much latency, which nothing here needs low (no video; the lyrics follow
-     * the position the player reports; AutoMix learns its decks' start lead).
-     */
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private val PCM_BUFFER = androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
-        .setMinPcmBufferDurationUs(500_000).setMaxPcmBufferDurationUs(1_000_000).build()
 
     /**
      * An AutoMix deck's renderers: its speed is the AudioTrack's own (set while it plays, at once and

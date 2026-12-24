@@ -24,9 +24,11 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.DrmSession
@@ -188,10 +190,18 @@ class Media3DrmPlayer(
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 25_000, 250, 1_500).build())
             .build()
         exo.addListener(Events())
+        exo.addAnalyticsListener(Underruns())
     }
 
     /** Media3's renderers, the audio one wrapped so a muted mirror is played without being decoded. */
     private inner class Renderers : DefaultRenderersFactory(app) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioTrackBufferSizeProvider(PcmBuffer.provider)
+                .build()
+
         override fun buildAudioRenderers(
             context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
             audioSink: AudioSink, eventHandler: Handler, eventListener: AudioRendererEventListener, out: ArrayList<Renderer>,
@@ -301,6 +311,7 @@ class Media3DrmPlayer(
 
     private val preloadOrder = ArrayDeque<String>()
     private val MAX_PRELOADS = 4
+    private val UNDERRUN_LOG_MS = 5_000L
 
     override fun cancelPreload(fileId: String) = onPlayer {
         if (current?.media?.fileId == fileId) return@onPlayer
@@ -437,6 +448,18 @@ class Media3DrmPlayer(
             }
             Status.PAUSED -> emit(PlayerEvent.Paused(pos))
             Status.BUFFERING -> emit(PlayerEvent.Buffering(pos))
+        }
+    }
+
+    /** The AudioTrack ran dry (heard as a crackle or a gap): in the log, once every few seconds at most. */
+    private inner class Underruns : AnalyticsListener {
+        private var loggedAtMs = 0L
+
+        override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+            val now = System.currentTimeMillis()
+            if (now - loggedAtMs < UNDERRUN_LOG_MS) return
+            loggedAtMs = now
+            log("audio underrun: buffer $bufferSizeMs ms, last fed $elapsedSinceLastFeedMs ms ago")
         }
     }
 
