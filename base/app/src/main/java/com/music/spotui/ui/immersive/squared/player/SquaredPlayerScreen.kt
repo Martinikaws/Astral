@@ -578,6 +578,10 @@ fun PlayerScreen(
     // it. A touch anywhere else brings it all back, and so does a pause; a
     // touch on the lyrics does not, since scrolling through them is reading
     // them. See retreat.
+    // With "Keep song controls" on, the seek bar, shuffle and repeat stay with
+    // the transport, and only the title, the tabs and the top bar step aside.
+    val prefsContext = androidx.compose.ui.platform.LocalContext.current
+    val keepControls by SquaredPrefs.of(prefsContext).lyricsControls.collectAsStateWithLifecycle()
     var lastTouch by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     // Set by the stage as a press arrives, read by the column after it.
     var pressOnLyrics by remember { mutableStateOf(false) }
@@ -608,6 +612,7 @@ fun PlayerScreen(
         animationSpec = tween(if (lyricsAlone) LYRICS_ALONE_LEAVE_MS else LYRICS_ALONE_RETURN_MS),
         label = "chrome",
     )
+    val controlsShown = if (keepControls) 1f else chrome
 
     val tier = LocalPerformanceTier.current
     val canvasBlur by animateDpAsState(
@@ -1012,13 +1017,25 @@ fun PlayerScreen(
                         // said whether the press was on the lyrics.
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
+                                // With the controls kept, what a press brings
+                                // back waits for the finger to lift: the tabs
+                                // coming in push the controls up, and a tap on
+                                // the seek bar or a toggle would lose its target.
+                                var returnOnRelease = false
                                 while (true) {
                                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
                                     if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
                                         if (!(lyricsAlone && pressOnLyrics)) {
-                                            lastTouch = android.os.SystemClock.uptimeMillis()
+                                            if (keepControls && lyricsAlone) {
+                                                returnOnRelease = true
+                                            } else {
+                                                lastTouch = android.os.SystemClock.uptimeMillis()
+                                            }
                                         }
                                         pressOnLyrics = false
+                                    } else if (returnOnRelease && event.changes.none { it.pressed }) {
+                                        returnOnRelease = false
+                                        lastTouch = android.os.SystemClock.uptimeMillis()
                                     }
                                 }
                             }
@@ -1675,7 +1692,7 @@ fun PlayerScreen(
                             }
                         }
 
-                        Column(Modifier.retreat(chrome)) {
+                        Column(Modifier.retreat(controlsShown)) {
                             // Tighter on its side, where the column is short.
                             Spacer(Modifier.height(if (sideways) 10.dp else 18.dp))
 
@@ -1712,7 +1729,7 @@ fun PlayerScreen(
                             onToggleShuffle = onToggleShuffle,
                             onToggleSmartShuffle = onToggleSmartShuffle,
                             onCycleRepeat = onCycleRepeat,
-                            toggles = chrome,
+                            toggles = controlsShown,
                         )
 
                         // Under the transport upright; under the sleeve on
