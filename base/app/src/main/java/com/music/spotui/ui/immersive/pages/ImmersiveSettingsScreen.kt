@@ -152,8 +152,8 @@ internal fun ImmersiveSettingsScreen(
             SettingsPage.DownloadQuality -> DownloadQualityPage(back)
             SettingsPage.Storage -> StoragePage(back)
             SettingsPage.Data -> DataPage(back)
-            SettingsPage.Display -> DisplayPage(open, back)
-            SettingsPage.Look -> LookPage(back)
+            SettingsPage.Display -> DisplayPage(open, customize = { navController.navigate(com.music.spotui.ui.navigation.Routes.ThemeParts.route) }, back)
+            SettingsPage.Look -> LookPage(customize = { navController.navigate(com.music.spotui.ui.navigation.Routes.ThemeParts.route) }, back)
             SettingsPage.SpicyTheme -> SpicyThemePage(back)
             SettingsPage.Rotation -> RotationPage(back)
             SettingsPage.Language -> LanguagePage(back)
@@ -492,7 +492,7 @@ private fun LyricsPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
         immersiveGroup("spicy-lyrics") {
             row { com.music.spotui.ui.components.SpicyLyricsExtras() }
         }
-        if (com.music.spotui.data.preferences.LookPref.look == com.music.spotui.data.preferences.Look.SQUARED) {
+        if (com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.PLAYER) == com.music.spotui.data.preferences.Look.SQUARED) {
             immersiveGroup("squared-lyrics", headerRes = R.string.squared_lyrics_style) {
                 row {
                     val prefs = com.music.spotui.ui.immersive.squared.SquaredPrefs.of(ctx)
@@ -976,7 +976,7 @@ private fun DataPage(back: () -> Unit) {
 // ---------------------------------------------------------------- Display
 
 @Composable
-private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
+private fun DisplayPage(open: (SettingsPage) -> Unit, customize: () -> Unit, back: () -> Unit) {
     val ctx = LocalContext.current
     remember(ctx) { com.music.spotui.data.preferences.ModulesPref.init(ctx); true }
     var canvasWifiOnly by remember { mutableStateOf(com.music.spotui.data.preferences.isCanvasWifiOnly(ctx)) }
@@ -987,6 +987,10 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
     val spicyPreset by com.music.spotui.data.preferences.AstralThemePref.spicyTheme.collectAsStateWithLifecycle()
     val modulesEnabled by com.music.spotui.data.preferences.ModulesPref.enabled.collectAsStateWithLifecycle()
     val look = com.music.spotui.data.preferences.LookPref.look
+    // A row that is only one look's shows for the part it sets, when that part has a look of its own.
+    val tabsLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.TAB_BAR)
+    val playerLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.PLAYER)
+    val colors = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
     val rotation = com.music.spotui.data.preferences.OrientationPref.mode
     val language = remember { com.music.spotui.data.AppLanguage.current(ctx) }
     val auto = stringResource(R.string.language_auto)
@@ -999,15 +1003,16 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                     chevron = true, onClick = { open(SettingsPage.Look) },
                 )
             }
-            if (look == com.music.spotui.data.preferences.Look.LIQUID_MUSIC || look == com.music.spotui.data.preferences.Look.CUPERTINO) row {
+            row { ImmersiveGroupRow(stringResource(R.string.theme_parts_title), detail = stringResource(R.string.theme_parts_row_detail), chevron = true, onClick = customize) }
+            if (tabsLook == com.music.spotui.data.preferences.Look.LIQUID_MUSIC || tabsLook == com.music.spotui.data.preferences.Look.CUPERTINO) row {
                 ImmersiveSwitchRow(
-                    if (look == com.music.spotui.data.preferences.Look.CUPERTINO) androidx.compose.ui.res.stringResource(app.myspoti.engine.R.string.cupertino_glass_mode) else "LiquidMusic Glass Mode",
+                    if (tabsLook == com.music.spotui.data.preferences.Look.CUPERTINO) androidx.compose.ui.res.stringResource(app.myspoti.engine.R.string.cupertino_glass_mode) else "LiquidMusic Glass Mode",
                     checked = liquidRefraction,
                     onChecked = { com.music.spotui.data.preferences.AstralThemePref.setLiquidGlassRefraction(ctx, it) },
                     detail = if (liquidRefraction) "Liquid Glass (Refraction)" else "Frosted Glass",
                 )
             }
-            if (look == com.music.spotui.data.preferences.Look.SQUARED) row {
+            if (com.music.spotui.data.preferences.ThemeParts.anySquared) row {
                 val squaredPrefs = com.music.spotui.ui.immersive.squared.SquaredPrefs.of(ctx)
                 val animatedCovers by squaredPrefs.animatedCovers.collectAsStateWithLifecycle()
                 ImmersiveSwitchRow(
@@ -1024,11 +1029,11 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                     chevron = true, onClick = { open(SettingsPage.SpicyTheme) },
                 )
             }
-            if (com.music.spotui.data.api.SupportReminder.honoursChosenAccent(look)) {
-                row { AccentRow(look) }
+            if (com.music.spotui.data.api.SupportReminder.honoursChosenAccent(colors)) {
+                row { AccentRow(colors) }
             }
             // Material You is the Classic look's: this look's colours come from the playing cover.
-            if (look == com.music.spotui.data.preferences.Look.CLASSIC && com.music.spotui.data.preferences.DynamicColorPref.available) row {
+            if (colors == com.music.spotui.data.preferences.Look.CLASSIC && com.music.spotui.data.preferences.DynamicColorPref.available) row {
                 ImmersiveSwitchRow(stringResource(R.string.settings_dynamic_color_title), checked = com.music.spotui.data.preferences.DynamicColorPref.on,
                     onChecked = { com.music.spotui.data.preferences.DynamicColorPref.set(ctx, it) }, detail = stringResource(R.string.settings_dynamic_color_detail))
             }
@@ -1066,7 +1071,7 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                     detail = "Show full-screen Modules tab (BackMusic & Visualizer)",
                 )
             }
-            if (look == com.music.spotui.data.preferences.Look.IMMERSIVE) row {
+            if (listOf(tabsLook, com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER), playerLook).any { it == com.music.spotui.data.preferences.Look.IMMERSIVE || it == com.music.spotui.data.preferences.Look.REVERA }) row {
                 val glass = com.music.spotui.ui.immersive.shell.liquidGlassAvailability()
                 val unsupported = glass == com.music.spotui.ui.immersive.shell.LiquidGlassAvailability.UNSUPPORTED
                 ImmersiveSwitchRow(
@@ -1117,7 +1122,11 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                 ImmersiveSwitchRow(stringResource(R.string.settings_hide_dj_title), checked = com.music.spotui.data.preferences.HideDjPref.on,
                     onChecked = { com.music.spotui.data.preferences.HideDjPref.set(ctx, it) }, detail = stringResource(R.string.settings_hide_dj_detail))
             }
-            if (look == com.music.spotui.data.preferences.Look.CLASSIC) {
+            if (playerLook == com.music.spotui.data.preferences.Look.REVERA) row {
+                ImmersiveSwitchRow(stringResource(R.string.revera_lyrics_strip_title), checked = com.music.spotui.data.preferences.PlayerLyricsCardPref.on,
+                    onChecked = { com.music.spotui.data.preferences.PlayerLyricsCardPref.set(ctx, it) }, detail = stringResource(R.string.revera_lyrics_strip_detail))
+            }
+            if (playerLook == com.music.spotui.data.preferences.Look.CLASSIC) {
                 row {
                     ImmersiveSwitchRow(stringResource(R.string.settings_player_lyrics_card_title), checked = com.music.spotui.data.preferences.PlayerLyricsCardPref.on,
                         onChecked = { com.music.spotui.data.preferences.PlayerLyricsCardPref.set(ctx, it) }, detail = stringResource(R.string.settings_player_lyrics_card_detail))
@@ -1127,7 +1136,7 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                 ImmersiveSwitchRow(stringResource(R.string.settings_player_source_title), checked = com.music.spotui.data.preferences.PlayerSourceLinePref.on,
                     onChecked = { com.music.spotui.data.preferences.PlayerSourceLinePref.set(ctx, it) }, detail = stringResource(R.string.settings_player_source_detail))
             }
-            if (look.isImmersive()) {
+            if (playerLook.isImmersive()) {
                 row {
                     ImmersiveSwitchRow(stringResource(R.string.settings_player_capsule_title), checked = com.music.spotui.data.preferences.PlayerCapsulePref.on,
                         onChecked = { com.music.spotui.data.preferences.PlayerCapsulePref.set(ctx, it) }, detail = stringResource(R.string.settings_player_capsule_detail))
@@ -1180,8 +1189,7 @@ private fun AccentRow(look: com.music.spotui.data.preferences.Look) {
         ) {
             if (com.music.spotui.data.api.SupportReminder.hasLookDefaultAccent(look)) {
                 val defaultSelected = com.music.spotui.data.api.SupportReminder.usesLookDefaultAccent(look)
-                val defaultColor = if (look == com.music.spotui.data.preferences.Look.STARRY_NIGHT) com.music.spotui.ui.theme.StarryAccent
-                    else com.music.spotui.ui.theme.LiquidMusicAccent
+                val defaultColor = com.music.spotui.ui.theme.lookDefaultAccent(look)
                 val defaultName = stringResource(R.string.accent_look_default)
                 Box(
                     Modifier.size(38.dp)
@@ -1216,7 +1224,7 @@ private fun AccentRow(look: com.music.spotui.data.preferences.Look) {
 }
 
 @Composable
-private fun LookPage(back: () -> Unit) {
+private fun LookPage(customize: () -> Unit, back: () -> Unit) {
     val ctx = LocalContext.current
     val current = com.music.spotui.data.preferences.LookPref.look
     val liquidRefraction by com.music.spotui.data.preferences.AstralThemePref.liquidGlassRefraction.collectAsStateWithLifecycle()
@@ -1232,6 +1240,9 @@ private fun LookPage(back: () -> Unit) {
                     )
                 }
             }
+        }
+        immersiveGroup("customize") {
+            row { ImmersiveGroupRow(stringResource(R.string.theme_parts_title), detail = stringResource(R.string.theme_parts_row_detail), chevron = true, onClick = customize) }
         }
         if (current == com.music.spotui.data.preferences.Look.LIQUID_MUSIC || current == com.music.spotui.data.preferences.Look.CUPERTINO) {
             immersiveGroup("liquid-glass-mode") {

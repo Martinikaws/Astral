@@ -2432,7 +2432,7 @@ internal fun Controls(
                 onClick = onPrevious,
             ) {
                 Icon(
-                    PhosphorIcons.Fill.SkipBack,
+                    com.music.spotui.ui.look.themeIcon(PhosphorIcons.Fill.SkipBack),
                     contentDescription = stringResource(R.string.squared_previous),
                     modifier = Modifier.size(30.dp),
                 )
@@ -2468,7 +2468,7 @@ internal fun Controls(
                         label = "playPause",
                     ) { playing ->
                         Icon(
-                            imageVector = if (playing) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
+                            painter = com.music.spotui.ui.look.themeIcon(if (playing) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play),
                             contentDescription = stringResource(if (playing) R.string.squared_pause else R.string.squared_play),
                             modifier = Modifier.size(34.dp),
                         )
@@ -2484,7 +2484,7 @@ internal fun Controls(
                 onClick = onNext,
             ) {
                 Icon(
-                    PhosphorIcons.Fill.SkipForward,
+                    com.music.spotui.ui.look.themeIcon(PhosphorIcons.Fill.SkipForward),
                     contentDescription = stringResource(R.string.squared_next),
                     modifier = Modifier.size(30.dp),
                 )
@@ -3092,7 +3092,7 @@ private fun CardButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            icon,
+            com.music.spotui.ui.look.themeIcon(icon),
             contentDescription = description,
             tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
             modifier = Modifier.size(size * 0.45f),

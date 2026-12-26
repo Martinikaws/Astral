@@ -2,6 +2,13 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## Unreleased
+
+### New
+
+- **Revera** is a new Look, ported from the open-source app of the same name. Swipe the cover to change song, read the line being sung over the title, and open the lyrics over the whole screen. Pick it in Settings → Display → Look.
+- **Customize theme** gives each part of the app a style of its own: player, mini player, tab bar, icons, every main page, colors, corners and titles. For example, use the Revera player with the old Squared icons. Find it in Settings → Display, under Look. Parts you leave alone follow your Look.
+
 ## v1.1.13
 
 ### Improvements

@@ -15,8 +15,9 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import com.music.spotui.data.preferences.Look
-import com.music.spotui.data.preferences.LookPref
 import com.music.spotui.data.preferences.StarryNightPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 
 /** Bumped when [StarryNightPref.enabled] toggles so all Compose readers of [AppBackground] / [GridBackground] recompose. */
 internal var starryNightRevision by mutableIntStateOf(0)
@@ -27,9 +28,9 @@ internal fun notifyStarryNightChanged() {
 }
 
 /** The Looks whose accent is the playing cover's colour (LiquidMusic and Starry Night keep a fixed one). */
-internal fun lookFollowsCover(look: Look): Boolean = look == Look.GLASSIFY || look == Look.IMMERSIVE
+internal fun lookFollowsCover(look: Look): Boolean = look == Look.GLASSIFY || look == Look.IMMERSIVE || look == Look.REVERA
 
-/** Contrast-adjusted dynamic album-art accent used by [Look.IMMERSIVE] and [Look.GLASSIFY]. */
+/** Contrast-adjusted dynamic album-art accent used by [Look.IMMERSIVE], [Look.GLASSIFY] and [Look.REVERA]. */
 internal var dynamicCoverAccent by mutableStateOf<Color?>(null)
 
 private val coverAccentCache = java.util.Collections.synchronizedMap(
@@ -102,12 +103,13 @@ val AppBackground: Color get() {
     return if (app.myspoti.power.EnergySettings.oledBlack) Color.Black
     else com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.BACKGROUND)
         ?: if (StarryNightPref.enabled.value) Color.Transparent
-        else when (LookPref.look) {
+        else when (ThemeParts.look(ThemePart.COLORS)) {
             Look.CLASSIC, Look.IMMERSIVE, Look.STARRY_NIGHT -> Color(0xFF0A1422)
             Look.SPOTIFUSION -> SpotifusionBackground
             Look.GLASSIFY -> GlassifyBackground
             Look.LIQUID_MUSIC -> LiquidMusicBackground
             Look.CUPERTINO, Look.SQUARED -> CupertinoBackground
+            Look.REVERA -> ReveraBackground
         }
 }
 
@@ -116,11 +118,12 @@ val GridBackground: Color get() {
     @Suppress("UNUSED_EXPRESSION")
     starryNightRevision
     return com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.SURFACE)
-        ?: when (LookPref.look) {
+        ?: when (ThemeParts.look(ThemePart.COLORS)) {
             Look.SPOTIFUSION -> SpotifusionCard
             Look.GLASSIFY -> GlassifySurface
             Look.LIQUID_MUSIC -> LiquidMusicGroup
             Look.CUPERTINO, Look.SQUARED -> CupertinoGroup
+            Look.REVERA -> ReveraRaised
             Look.STARRY_NIGHT -> StarryCard
             Look.CLASSIC, Look.IMMERSIVE -> if (StarryNightPref.enabled.value) StarryCard else StarryCardOpaque
         }
@@ -130,7 +133,7 @@ val GridBackground: Color get() {
 val AppPalette: Color get() = AppAccent
 val AppAccent: Color get() =
     com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.ACCENT)
-        ?: lookAccentOrNull(LookPref.look)
+        ?: lookAccentOrNull(ThemeParts.look(ThemePart.COLORS))
         ?: (com.music.spotui.data.preferences.DynamicColorPref.accent()
             ?: com.music.spotui.data.api.SupportReminder.accentColor.takeUnless {
                 it == com.music.spotui.data.api.SupportReminder.Accent.GREEN.color
@@ -140,8 +143,9 @@ val AppAccent: Color get() =
 /**
  * The accent each Look brings of its own (null for Astral Basic, which follows Material You / the chosen
  * accent): Interactive the cover colour (a chosen accent wins, else sky blue), Spotifusion a fixed green,
- * Glassify the cover colour (else the chosen accent, else cool blue), LiquidMusic and Cupertino red and
- * Starry Night warm starlight gold (a chosen accent wins on both: nobody who picked one loses it).
+ * Glassify the cover colour (else the chosen accent, else cool blue), LiquidMusic and Cupertino red,
+ * Starry Night warm starlight gold, Revera the cover colour (else its pink). A chosen accent wins on the
+ * last four: nobody who picked one loses it.
  */
 internal fun lookAccentOrNull(look: Look): Color? {
     fun chosen(): Color? = com.music.spotui.data.api.SupportReminder.run { if (immersiveAccentChosen) immersiveAccent.color else null }
@@ -154,7 +158,15 @@ internal fun lookAccentOrNull(look: Look): Color? {
         Look.CUPERTINO -> chosen() ?: CupertinoAccent
         Look.SQUARED -> chosen() ?: dynamicCoverAccent ?: SquaredAccent
         Look.STARRY_NIGHT -> chosen() ?: StarryAccent
+        Look.REVERA -> chosen() ?: dynamicCoverAccent ?: ReveraAccent
     }
+}
+
+/** The swatch of the accent a look has when none is chosen, for the accent picker. */
+internal fun lookDefaultAccent(look: Look): Color = when (look) {
+    Look.STARRY_NIGHT -> StarryAccent
+    Look.REVERA -> ReveraAccent
+    else -> LiquidMusicAccent
 }
 
 /** Spotifusion 1:1 Spotify palette. */
@@ -228,3 +240,13 @@ fun headerTint(tint: Color, amount: Float): Color = lerp(tint, Color.Black, amou
 
 /** Squared (phase 1 of its own screens): the accent Square starts from before a cover colours it, a muted lilac. */
 val SquaredAccent = Color(0xFF7C5CE6)
+
+/** Revera (the Immersive layout of github.com/caruno-git/Revera, GPL-3.0): black pages, #1C1C1E cards, a pink accent until a cover colours it. */
+val ReveraBackground = Color(0xFF000000)
+val ReveraRaised = Color(0xFF1C1C1E)
+val ReveraElevated = Color(0xFF2C2C2E)
+val ReveraGlass = Color(0xE02C2C34)
+val ReveraBorder = Color.White.copy(alpha = 0.12f)
+val ReveraSecondary = Color.White.copy(alpha = 0.60f)
+val ReveraTertiary = Color.White.copy(alpha = 0.38f)
+val ReveraAccent = Color(0xFFFF4F7B)

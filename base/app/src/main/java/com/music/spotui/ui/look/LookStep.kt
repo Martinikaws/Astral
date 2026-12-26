@@ -83,6 +83,11 @@ import com.music.spotui.ui.theme.LiquidMusicAccent
 import com.music.spotui.ui.theme.LiquidMusicBackground
 import com.music.spotui.ui.theme.LiquidMusicBorder
 import com.music.spotui.ui.theme.LiquidMusicSurface
+import com.music.spotui.ui.theme.ReveraAccent
+import com.music.spotui.ui.theme.ReveraBackground
+import com.music.spotui.ui.theme.ReveraBorder
+import com.music.spotui.ui.theme.ReveraGlass
+import com.music.spotui.ui.theme.ReveraRaised
 import com.music.spotui.ui.theme.SpotifusionBackground
 import com.music.spotui.ui.theme.SpotifusionGreen
 import com.music.spotui.ui.theme.StarryAccent
@@ -121,6 +126,7 @@ fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
         Look.GLASSIFY -> StarryBlue
         Look.IMMERSIVE -> Color.White
         Look.STARRY_NIGHT -> StarryAccent
+        Look.REVERA -> ReveraAccent
         Look.CLASSIC -> AppAccent
     }
     val buttonInk = if (buttonColor.luminance() > 0.45f) Color.Black else Color.White
@@ -158,6 +164,11 @@ fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
                 activeLook == Look.SQUARED -> Box(
                     Modifier.fillMaxSize().background(CupertinoBackground).background(
                         Brush.radialGradient(colors = listOf(SquaredAccent.copy(alpha = 0.20f), Color.Transparent)),
+                    ),
+                )
+                activeLook == Look.REVERA -> Box(
+                    Modifier.fillMaxSize().background(ReveraBackground).background(
+                        Brush.radialGradient(colors = listOf(ReveraAccent.copy(alpha = 0.20f), Color.Transparent)),
                     ),
                 )
                 activeLook == Look.SPOTIFUSION -> Box(Modifier.fillMaxSize().background(SpotifusionBackground))
@@ -241,7 +252,7 @@ fun LookStep(onNext: () -> Unit, offer: LookOffer? = null) {
                 shape = when (look) {
                     Look.LIQUID_MUSIC -> RoundedCornerShape(20.dp)
                     Look.CUPERTINO, Look.SQUARED -> RoundedCornerShape(50)
-                    Look.IMMERSIVE, Look.GLASSIFY -> RoundedCornerShape(14.dp)
+                    Look.IMMERSIVE, Look.GLASSIFY, Look.REVERA -> RoundedCornerShape(14.dp)
                     else -> ButtonDefaults.shape
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -312,6 +323,7 @@ private fun Look.swatchColor(): Color = when (this) {
     Look.CUPERTINO -> CupertinoAccent
     Look.SQUARED -> SquaredAccent
     Look.STARRY_NIGHT -> StarryAccent
+    Look.REVERA -> ReveraAccent
 }
 
 /** Preview inside [PhoneFrame], adapting [LookDemo] with visual cues for every Look. */
@@ -413,6 +425,19 @@ private fun LookStepDemo(look: Look, clock: DemoClock, still: Boolean) {
                     Text("SQUARED", color = SquaredAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            Look.REVERA -> {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 14.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(ReveraGlass)
+                        .border(1.dp, ReveraBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                ) {
+                    Text("REVERA", color = ReveraAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             Look.CLASSIC, Look.IMMERSIVE -> Unit
         }
     }
@@ -441,7 +466,7 @@ private fun LookSegments(
                 Look.LIQUID_MUSIC -> RoundedCornerShape(20.dp)
                 Look.CUPERTINO -> RoundedCornerShape(14.dp)
                 Look.GLASSIFY -> RoundedCornerShape(16.dp)
-                Look.IMMERSIVE -> RoundedCornerShape(14.dp)
+                Look.IMMERSIVE, Look.REVERA -> RoundedCornerShape(14.dp)
                 else -> RoundedCornerShape(12.dp)
             }
             val fill by animateColorAsState(
@@ -451,6 +476,7 @@ private fun LookSegments(
                     selected && option == Look.GLASSIFY -> GlassifyGlassFill
                     selected && option == Look.LIQUID_MUSIC -> LiquidMusicSurface
                     option == Look.CUPERTINO -> CupertinoGroup
+                    option == Look.REVERA -> ReveraRaised
                     selected -> AppAccent
                     option == Look.GLASSIFY -> GlassifyGlassFill
                     option == Look.LIQUID_MUSIC -> LiquidMusicSurface.copy(alpha = 0.65f)

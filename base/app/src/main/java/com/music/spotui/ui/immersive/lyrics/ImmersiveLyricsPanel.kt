@@ -14,6 +14,7 @@ package com.music.spotui.ui.immersive.lyrics
 
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.Abc
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Translate
 import com.music.spotui.ui.components.secondaryClick
 import android.os.Build
@@ -194,6 +195,8 @@ fun ImmersiveLyricsPanel(
     keepScreenOn: Boolean = true,
     /** In the wide player, use the backdrop behind both the player and the lyrics. */
     sharedBackdrop: Boolean = false,
+    /** Give the lyrics the whole screen (the Revera player): its button leads the row over the lines. */
+    onExpand: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { StarryNightPref.init(context); AstralThemePref.init(context); SpicyBackgroundPref.init(context); true }
@@ -317,7 +320,7 @@ fun ImmersiveLyricsPanel(
                 }
                 // The sung line is white, tinted by the Look: starlight gold on Starry Night, a breath of the
                 // cover's accent on Glassify.
-                val look = com.music.spotui.data.preferences.LookPref.look
+                val look = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
                 val activeColor = when {
                     customSpicy -> Color(spicyPreset.accentHex)
                     look == com.music.spotui.data.preferences.Look.STARRY_NIGHT -> StarryAccent
@@ -367,6 +370,12 @@ fun ImmersiveLyricsPanel(
                                     end = Immersive.Gutter + contentPadding.calculateEndPadding(layoutDirection),
                                 ),
                         ) {
+                            if (onExpand != null) LyricsToggle(
+                                icon = Icons.Rounded.OpenInFull,
+                                description = stringResource(R.string.lyrics_fullscreen),
+                                on = false,
+                                onClick = onExpand,
+                            )
                             SpicyBackgroundButton(onClick = { spicySheet = true })
                             if (canRomanize) LyricsToggle(
                                 icon = Icons.Rounded.Abc,
