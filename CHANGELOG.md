@@ -2,6 +2,21 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## v1.2.1
+
+The first stable release of the 1.2.1 betas: everything under v1.2.1-beta.4 below, and the changes from beta.2.
+
+### Changed
+
+- **Retired Looks**: Astral Basic, Starry Night and Glassify change to Astral Interactive, and LiquidMusic changes to Cupertino. Other settings are kept.
+- Regular shuffle applies the next time you start a playlist. Turning it on or off no longer interrupts the current song. Smart Shuffle is unchanged.
+- Library and mini player layouts adapt better to phones and tablets.
+
+### Fixed
+
+- Playlists start on the exact song you pick and keep the sorted order.
+- Playback recovers better from failed starts and resumes.
+
 ## v1.2.1-beta.4
 
 ### New
