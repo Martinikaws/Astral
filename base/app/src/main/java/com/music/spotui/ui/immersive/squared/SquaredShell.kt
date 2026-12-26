@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,9 +176,16 @@ fun SquaredShell(
     // written once, when the sheet is let go.
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sheetOpen, dragging, dragPosition) {
-        if (dragging) expand.snapTo(dragPosition)
-        else expand.animateTo(if (sheetOpen) 1f else 0f, ExpandSpec)
+    var releasedTo by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(sheetOpen, dragging) {
+        if (dragging) {
+            snapshotFlow { dragPosition }.collect { expand.snapTo(it) }
+        } else {
+            // A release can beat the last collected delta. Only snap if its spring will run.
+            if (releasedTo == sheetOpen) expand.snapTo(dragPosition)
+            releasedTo = null
+            expand.animateTo(if (sheetOpen) 1f else 0f, ExpandSpec)
+        }
     }
     LaunchedEffect(navController) {
         navController.currentBackStackEntryFlow.drop(1).collect {
@@ -212,8 +221,9 @@ fun SquaredShell(
         ambientFoot != null -> footToneFor(ambientFoot, lift = false)
         else -> pageColorFor(ambientAccent)
     }
-    val playerFilm by animateColorAsState(
-        targetValue = ambientAccent?.let(::playerFilmTint) ?: PlayerFilmFallback,
+    val playerFilmTarget = remember(ambientAccent) { ambientAccent?.let(::playerFilmTint) ?: PlayerFilmFallback }
+    val playerFilm = animateColorAsState(
+        targetValue = playerFilmTarget,
         animationSpec = tween(600),
         label = "playerFilm",
     )
@@ -297,12 +307,15 @@ fun SquaredShell(
                                             },
                                             orientation = Orientation.Vertical,
                                             onDragStarted = {
+                                                releasedTo = null
                                                 dragPosition = expand.value.coerceIn(0f, 1f)
                                                 dragging = true
                                             },
                                             onDragStopped = { velocity ->
                                                 if (dragging) {
-                                                    PlayerSheet.open.value = squaredDragOpens(dragPosition, velocity)
+                                                    val open = squaredDragOpens(dragPosition, velocity)
+                                                    releasedTo = open
+                                                    PlayerSheet.open.value = open
                                                     dragging = false
                                                 }
                                             },
@@ -452,12 +465,10 @@ fun SquaredShell(
                             }
                         },
                         expandedContent = {
-                            CompositionLocalProvider(
-                                LocalInkOverride provides PlayerInk,
-                                LocalContentColor provides PlayerInk,
-                                LocalPlayerFilm provides playerFilm.copy(alpha = 0.5f),
-                                LocalGlassEffectConfig provides chromeConfig.where(GlassComponent.PLAYER).copy(darkGlass = true, surfaceTintColor = playerFilm),
-                            ) {
+                            val playerConfig = remember(chromeConfig, playerFilmTarget) {
+                                chromeConfig.where(GlassComponent.PLAYER).copy(darkGlass = true, surfaceTintColor = playerFilmTarget)
+                            }
+                            ProvidePlayerColors(playerConfig, playerFilm) {
                                 PlayerScreen(
                                     state = playback,
                                     positionMs = model.positionMs,
@@ -535,6 +546,17 @@ fun SquaredShell(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun ProvidePlayerColors(config: GlassEffectConfig, playerFilm: State<Color>, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalInkOverride provides PlayerInk,
+        LocalContentColor provides PlayerInk,
+        LocalGlassEffectConfig provides config,
+    ) {
+        CompositionLocalProvider(LocalPlayerFilm provides playerFilm.value.copy(alpha = 0.5f), content = content)
     }
 }
 
