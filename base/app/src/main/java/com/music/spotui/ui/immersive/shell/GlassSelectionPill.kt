@@ -1,9 +1,11 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/ui/components/floatingtabbar/GlassSelectionPill.kt at edc1e6f.
- * Modified for Myspoti, 2026-10: the physics ([GlassPillMotion]) is unchanged; the lens that
- * refracts the recorded page ([GlassSelectionPill]) is drawn while Liquid Glass is on, and a
- * plain lifted pill ([LiftedSelectionPill]) stands in for it otherwise.
+ * The selection pill's motion and structure follow BitChord.
+ *
+ * The pill's glass follows Square (https://github.com/Lelonio/Square), GPL-3.0,
+ * Copyright (C) Lelonio, app/src/main/java/dev/lelonio/square/ui/glass/LiquidBottomTabs.kt at 139441f.
+ * Modified for Astral, 2026-12.
  */
 
 /*
@@ -16,17 +18,6 @@
 package com.music.spotui.ui.immersive.shell
 
 import android.os.Build
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpOffset
-import com.music.spotui.ui.immersive.shell.backdrop.Backdrop
-import com.music.spotui.ui.immersive.shell.backdrop.backdrops.LayerBackdrop
-import com.music.spotui.ui.immersive.shell.backdrop.drawBackdrop
-import com.music.spotui.ui.immersive.shell.backdrop.effects.lens
-import com.music.spotui.ui.immersive.shell.backdrop.highlight.Highlight
-import com.music.spotui.ui.immersive.shell.backdrop.shadow.Shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,13 +34,27 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.music.spotui.ui.immersive.shell.backdrop.Backdrop as ShellBackdrop
+import com.music.spotui.ui.immersive.shell.backdrop.backdrops.LayerBackdrop
+import com.music.spotui.ui.immersive.squared.glass.backdrop.Backdrop
+import com.music.spotui.ui.immersive.squared.glass.backdrop.drawBackdrop
+import com.music.spotui.ui.immersive.squared.glass.backdrop.effects.lens
+import com.music.spotui.ui.immersive.squared.glass.backdrop.highlight.Highlight
+import com.music.spotui.ui.immersive.squared.glass.backdrop.shadow.Shadow
+import com.music.spotui.ui.immersive.squared.glass.morph.LiquidGlassRenderer
+import com.music.spotui.ui.immersive.squared.glass.morph.indicatorRestingAlpha
+import com.music.spotui.ui.immersive.squared.glass.morph.liquidGlassIndicator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -557,14 +562,9 @@ private const val LIFTED_BODY_ALPHA = 0.20f
 private const val LIFTED_RIM_ALPHA = 0.38f
 
 /**
- * The lifted pill with Liquid Glass on (BitChord's GlassSelectionPill): a lens over the tab bar
- * that refracts the bar's own glass and its tab row, drawn above both and free to stand past the
- * bar's edges.
- *
- * Clear while it is lifted (the selection fill fades out as the material comes on and back in as
- * it goes), with a rim and a contact shadow that are the first things shed on landing, and
- * refraction that eases out behind them. At the end of that it is drawing the bar, the fill and
- * the tabs with no lens, which is exactly what [FlatSelectionPill] under the tabs draws.
+ * Square's liquid-glass indicator refracts the page and the bar's glass under the selection
+ * fill. The tabs are refracted separately above the fill. At rest the two layers reproduce
+ * [FlatSelectionPill] under the tabs.
  */
 @Composable
 internal fun GlassSelectionPill(
@@ -576,55 +576,53 @@ internal fun GlassSelectionPill(
     modifier: Modifier,
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
-    val backdrop = remember(page, barGlass, tabRow, fillColor) {
-        SelectionPillBackdrop(PageBackdrop(page), barGlass, tabRow) {
-            fillColor.copy(alpha = fillColor.alpha * (1f - motion.material))
-        }
+    val backdrop = remember(page, barGlass) { SelectionPillBackdrop(PageBackdrop(page), barGlass) }
+    val tabsBackdrop = remember(tabRow) { TabRowBackdrop(tabRow) }
+    Box(modifier) {
+        Box(
+            Modifier.matchParentSize().drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    val progress = motion.material
+                    if (LiquidGlassRenderer.enabled) {
+                        liquidGlassIndicator(progress)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        lens(10.dp.toPx() * progress, 14.dp.toPx() * progress, chromaticAberration = true)
+                    }
+                },
+                highlight = {
+                    if (LiquidGlassRenderer.enabled) null else Highlight.Default.copy(alpha = motion.material)
+                },
+                shadow = { Shadow(alpha = motion.material) },
+                onDrawSurface = {
+                    val progress = motion.material
+                    val resting = if (LiquidGlassRenderer.enabled) indicatorRestingAlpha(progress) else 1f - progress
+                    drawRect(fillColor, alpha = resting)
+                    drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                },
+            ),
+        )
+        Box(
+            Modifier.matchParentSize().drawBackdrop(
+                backdrop = tabsBackdrop,
+                shape = { shape },
+                effects = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val progress = motion.material
+                        lens(10.dp.toPx() * progress, 14.dp.toPx() * progress, chromaticAberration = false)
+                    }
+                },
+                highlight = null,
+                shadow = null,
+            ),
+        )
     }
-    Box(
-        modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    lens(
-                        refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
-                        refractionAmount = LENS_AMOUNT.toPx() * motion.material,
-                        chromaticAberration = true,
-                    )
-                }
-            },
-            highlight = {
-                val alpha = motion.material * rimOf(motion.glassPresence)
-                if (alpha > 0f) Highlight.Default.copy(alpha = alpha) else null
-            },
-            shadow = {
-                val alpha = motion.material * rimOf(motion.glassPresence)
-                if (alpha > 0f) PILL_SHADOW.copy(alpha = alpha) else null
-            },
-        ),
-    )
 }
 
-private val LENS_HEIGHT = 12.dp
-private val LENS_AMOUNT = 14.dp
-
-private val PILL_SHADOW = Shadow(
-    radius = 12.dp,
-    offset = DpOffset(0.dp, 2.dp),
-    color = Color.Black.copy(alpha = 0.3f),
-)
-
-/**
- * What the pill refracts, bottom to top: the page, the bar's glass, the selection fill, and the
- * tab row. The fill sits under the tabs here for the same reason the flat pill does: over them it
- * would grey the glyphs.
- */
 private class SelectionPillBackdrop(
-    private val page: Backdrop,
-    private val bar: Backdrop,
-    private val tabs: Backdrop,
-    private val fill: () -> Color,
+    private val page: ShellBackdrop,
+    private val bar: ShellBackdrop,
 ) : Backdrop {
 
     override val isCoordinatesDependent: Boolean = true
@@ -636,15 +634,17 @@ private class SelectionPillBackdrop(
     ) {
         with(page) { drawBackdrop(density, coordinates, layerBlock) }
         with(bar) { drawBackdrop(density, coordinates, layerBlock) }
-        val color = fill()
-        if (color.alpha > 0f) {
-            // Past every edge: the recorded area includes the lens's padding.
-            drawRect(
-                color = color,
-                topLeft = Offset(-size.width, -size.height),
-                size = Size(size.width * 3, size.height * 3),
-            )
-        }
+    }
+}
+
+private class TabRowBackdrop(private val tabs: ShellBackdrop) : Backdrop {
+    override val isCoordinatesDependent: Boolean = true
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
         with(tabs) { drawBackdrop(density, coordinates, layerBlock) }
     }
 }

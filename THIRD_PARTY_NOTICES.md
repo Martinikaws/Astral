@@ -88,7 +88,7 @@ Code that BitChord itself carries from other projects, kept with its own header:
 - `components/ImmersiveOverscroll.kt`: from Convx (https://github.com/cosmictaserdev-creator/Convx), GPL-3.0.
 - `shell/ImmersiveGlass.kt` (Liquid Glass): adapted from BitChord's `app/.../ui/components/LiquidGlass.kt`,
   itself adapted from Echo-Music's GlassEffectConfig / `Modifier.liquidGlass`
-  (https://github.com/EchoMusicApp/Echo-Music), GPL-3.0. The lens of `shell/GlassSelectionPill.kt` and
+  (https://github.com/EchoMusicApp/Echo-Music), GPL-3.0. The motion and structure of `shell/GlassSelectionPill.kt` and
   the minimizing chrome of `shell/ImmersiveChrome.kt` follow BitChord's `floatingtabbar/` files.
 
 ### Apple Music TV — GPL-3.0
@@ -343,7 +343,8 @@ The adapted code is in `base/app/src/main/java/com/music/spotui/ui/screens/First
 
 
 Copyright (C) Lelonio. The Squared look is a port of Square's UI onto Astral's own session, data
-and playback. These files in `base/app/src/main/java/com/music/spotui/ui/immersive/squared/` are
+and playback. The Kotlin paths below are relative to
+`base/app/src/main/java/com/music/spotui/ui/immersive/squared/`. These files are
 adapted from `app/src/main/java/dev/lelonio/square/` (Square's theme, glass, player and
 components), stay under the GPL-3.0 (the licence text, as Square ships it, is in `base/licenses/GPL-3.0.txt`,
 shown under Open-source licences), and say so, with a list of what was changed, in their header:
@@ -353,7 +354,8 @@ shown under Open-source licences), and say so, with a list of what was changed, 
   setting)
 - `SquaredShell.kt`, from `ui/SquareApp.kt` (the floating tab bar, the mini player, the expanding
   player sheet)
-- `glass/**`, from `ui/glass/**` (verbatim except for the package name)
+- `glass/**`, including `glass/LiquidBottomTabs.kt`, from `ui/glass/**` (verbatim except for the package name)
+- The shared `../shell/GlassSelectionPill.kt` draws with Square's glass.
 - `player/**`, from `ui/player/**`, and `components/**`, from `ui/components/**` (the player, lyrics,
   queue, covers and backdrops; Square's own playback, Spotify Connect, YouTube Music, video and DJ code
   are not carried over, and Coil is replaced by Glide)

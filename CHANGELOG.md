@@ -13,6 +13,7 @@
 ### Improvements
 
 - Playlists, albums, artists, Home and the library load without waiting for the hidden Spotify page, and long lists load several pages at a time. The hidden page is paused when nothing needs it.
+- The slider in the bottom tab bar now uses the refracting glass from the Squared Look in every Look with a floating tab bar on Android 13 and later.
 
 ### Fixed
 
