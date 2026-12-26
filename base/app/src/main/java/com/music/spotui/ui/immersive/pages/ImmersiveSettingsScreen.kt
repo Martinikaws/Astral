@@ -1066,7 +1066,7 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                     detail = "Show full-screen Modules tab (BackMusic & Visualizer)",
                 )
             }
-            if (look == com.music.spotui.data.preferences.Look.IMMERSIVE) row {
+            if (look == com.music.spotui.data.preferences.Look.IMMERSIVE || look == com.music.spotui.data.preferences.Look.REVERA) row {
                 val glass = com.music.spotui.ui.immersive.shell.liquidGlassAvailability()
                 val unsupported = glass == com.music.spotui.ui.immersive.shell.LiquidGlassAvailability.UNSUPPORTED
                 ImmersiveSwitchRow(
@@ -1116,6 +1116,10 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
             row {
                 ImmersiveSwitchRow(stringResource(R.string.settings_hide_dj_title), checked = com.music.spotui.data.preferences.HideDjPref.on,
                     onChecked = { com.music.spotui.data.preferences.HideDjPref.set(ctx, it) }, detail = stringResource(R.string.settings_hide_dj_detail))
+            }
+            if (look == com.music.spotui.data.preferences.Look.REVERA) row {
+                ImmersiveSwitchRow(stringResource(R.string.revera_lyrics_strip_title), checked = com.music.spotui.data.preferences.PlayerLyricsCardPref.on,
+                    onChecked = { com.music.spotui.data.preferences.PlayerLyricsCardPref.set(ctx, it) }, detail = stringResource(R.string.revera_lyrics_strip_detail))
             }
             if (look == com.music.spotui.data.preferences.Look.CLASSIC) {
                 row {
@@ -1180,8 +1184,7 @@ private fun AccentRow(look: com.music.spotui.data.preferences.Look) {
         ) {
             if (com.music.spotui.data.api.SupportReminder.hasLookDefaultAccent(look)) {
                 val defaultSelected = com.music.spotui.data.api.SupportReminder.usesLookDefaultAccent(look)
-                val defaultColor = if (look == com.music.spotui.data.preferences.Look.STARRY_NIGHT) com.music.spotui.ui.theme.StarryAccent
-                    else com.music.spotui.ui.theme.LiquidMusicAccent
+                val defaultColor = com.music.spotui.ui.theme.lookDefaultAccent(look)
                 val defaultName = stringResource(R.string.accent_look_default)
                 Box(
                     Modifier.size(38.dp)

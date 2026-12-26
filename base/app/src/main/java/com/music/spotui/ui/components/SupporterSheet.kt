@@ -136,8 +136,7 @@ fun SupporterSheet(onDismiss: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (SupportReminder.hasLookDefaultAccent(LookPref.look)) {
                     val defaultSelected = SupportReminder.usesLookDefaultAccent(LookPref.look)
-                    val defaultColor = if (LookPref.look == com.music.spotui.data.preferences.Look.STARRY_NIGHT) com.music.spotui.ui.theme.StarryAccent
-                        else com.music.spotui.ui.theme.LiquidMusicAccent
+                    val defaultColor = com.music.spotui.ui.theme.lookDefaultAccent(LookPref.look)
                     val defaultName = stringResource(R.string.accent_look_default)
                     Box(
                         Modifier.size(40.dp).semantics { contentDescription = defaultName }.clip(CircleShape).background(defaultColor)

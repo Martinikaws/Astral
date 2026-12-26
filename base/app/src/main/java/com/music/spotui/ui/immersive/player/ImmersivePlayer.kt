@@ -682,7 +682,7 @@ private const val CANVAS_COVER_GROW = 0.12f
  * settings: Canvases off, data saver, Wi-Fi only, energy saving); null when there is none.
  */
 @Composable
-private fun rememberImmersiveCanvas(state: ImmersivePlayerState, lyricsCanvas: Boolean = false): String? {
+internal fun rememberImmersiveCanvas(state: ImmersivePlayerState, lyricsCanvas: Boolean = false): String? {
     val background = com.music.spotui.data.preferences.CanvasPref.background || lyricsCanvas
     val context = LocalContext.current
     val vm: com.music.spotui.ui.viewmodel.PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel()

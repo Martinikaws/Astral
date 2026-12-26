@@ -66,8 +66,8 @@ It still talks to other services, and they see what the request needs:
 
 ## ✨ Highlights
 
-- **6 Unified App-Wide Looks**: Pick between **Astral Basic**, **Astral Interactive**, **Spotifusion 1:1** (full Spotify layout & greens), **Glassify** (specular translucent glass cards & blurred cover backdrop), **LiquidMusic** (iOS-style inset lists, bold titles, red accent, plus a **Liquid Glass Refraction vs Frosted Glass** toggle) and **Starry Night** (deep navy sky, twinkling stars, shooting stars and warm starlight gold) in First-Run Setup or Settings → Look.
-- **Starry Night**: Spicetify's **Starry Night** palette (`#000000` → `#142B44` night sky, `#152238` elevated cards, `#FFF3C4` starlight accent, `#4687D6` sky blue) is its own Look. A separate "stars behind any Look" toggle still draws the twinkling stars and shooting stars on top of the other five Looks.
+- **9 Unified App-Wide Looks**: Pick between **Astral Basic**, **Astral Interactive**, **Spotifusion 1:1** (full Spotify layout & greens), **Glassify** (specular translucent glass cards & blurred cover backdrop), **LiquidMusic** (iOS-style inset lists, bold titles, red accent, plus a **Liquid Glass Refraction vs Frosted Glass** toggle), **Starry Night** (deep navy sky, twinkling stars, shooting stars and warm starlight gold), **Cupertino**, **Squared** and **Revera** (black pages, a cover you swipe between songs, the sung line under it) in First-Run Setup or Settings → Look.
+- **Starry Night**: Spicetify's **Starry Night** palette (`#000000` → `#142B44` night sky, `#152238` elevated cards, `#FFF3C4` starlight accent, `#4687D6` sky blue) is its own Look. A separate "stars behind any Look" toggle still draws the twinkling stars and shooting stars on top of the other Looks.
 - **Falling Star Boot Splash**: Cold-start animated curved comet & starlight reveal on launch.
 - **Fast-Start Playback & Lossless HiFi**:
   - Instant optimistic UI & immediate local/cached playback start without WebView roundtrip lag.
@@ -155,6 +155,7 @@ Astral is free and open-source software licensed under the **GNU General Public 
 | :--- | :--- | :--- |
 | **Base Codebase (Orpheon / Myspoti)** | [`kota-zo/myspoti`](https://github.com/kota-zo/myspoti) | **GPL-3.0** |
 | **Lossless, Cache, Preloader & Login Fix** | [`p1di/spotifusion`](https://github.com/p1di/spotifusion) | **GPL-3.0** |
+| **Revera Look** | [`caruno-git/Revera`](https://github.com/caruno-git/Revera) | **GPL-3.0** |
 
 **Design references (Astral's own code; no code or assets copied, except the Spicy Lyrics renderer, which is ported AGPL-3.0 code):**
 

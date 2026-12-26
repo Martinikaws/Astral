@@ -164,13 +164,13 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
 
     private fun shoot(name: String, look: Look = Look.CLASSIC, content: @Composable () -> Unit) {
         // The tokens read the stored look (not LocalLook); Cupertino's palette needs it set. Reset in dropHost.
-        if (look == Look.CUPERTINO || look == Look.SQUARED) com.music.spotui.data.preferences.LookPref.set(rule.activity, look)
+        if (look == Look.CUPERTINO || look == Look.SQUARED || look == Look.REVERA) com.music.spotui.data.preferences.LookPref.set(rule.activity, look)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             SpotuiTheme {
                 CompositionLocalProvider(LocalLook provides look) {
                     ProvideWindowSize {
-                        Box(Modifier.fillMaxSize().background(if (look == Look.IMMERSIVE || look == Look.CUPERTINO || look == Look.SQUARED) Color.Black else Color(0xFF121212))) { content() }
+                        Box(Modifier.fillMaxSize().background(if (look == Look.IMMERSIVE || look == Look.CUPERTINO || look == Look.SQUARED || look == Look.REVERA) Color.Black else Color(0xFF121212))) { content() }
                     }
                 }
             }
@@ -451,6 +451,16 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
 
     @Test fun immersivePlayer() = shoot("immersive-player", Look.IMMERSIVE) {
         ImmersivePlayer(
+            ImmersivePlayerState(title = "Breathe Deeper (Extended Version With A Long Title)", artist = "Tame Impala, Lil Yachty",
+                album = "The Slow Rush", playing = true, positionMs = { 74_000L }, durationMs = 372_000L,
+                shuffle = true, repeatMode = ImmersiveRepeat.ALL, liked = true, contextName = "Night Drive"),
+            ImmersivePlayerActions(),
+            navController = rememberNavController(),
+        )
+    }
+
+    @Test fun reveraPlayer() = shoot("revera-player", Look.REVERA) {
+        com.music.spotui.ui.immersive.revera.ReveraPlayer(
             ImmersivePlayerState(title = "Breathe Deeper (Extended Version With A Long Title)", artist = "Tame Impala, Lil Yachty",
                 album = "The Slow Rush", playing = true, positionMs = { 74_000L }, durationMs = 372_000L,
                 shuffle = true, repeatMode = ImmersiveRepeat.ALL, liked = true, contextName = "Night Drive"),

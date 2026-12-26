@@ -48,6 +48,13 @@ import com.music.spotui.ui.theme.LiquidMusicBackground
 import com.music.spotui.ui.theme.LiquidMusicBorder
 import com.music.spotui.ui.theme.LiquidMusicGroup
 import com.music.spotui.ui.theme.LiquidMusicSurface
+import com.music.spotui.ui.theme.ReveraBackground
+import com.music.spotui.ui.theme.ReveraBorder
+import com.music.spotui.ui.theme.ReveraElevated
+import com.music.spotui.ui.theme.ReveraGlass
+import com.music.spotui.ui.theme.ReveraRaised
+import com.music.spotui.ui.theme.ReveraSecondary
+import com.music.spotui.ui.theme.ReveraTertiary
 import com.music.spotui.ui.theme.SpotifusionBackground
 import com.music.spotui.ui.theme.SpotifusionCard
 import com.music.spotui.ui.theme.SpotifusionElevated
@@ -213,6 +220,18 @@ private val StarryTokens = ClassicTokens.copy(
     titleSpacing = 0.6.sp,
 )
 
+/**
+ * Revera: the values of its Immersive layout (`ImmersiveTheme.kt` in github.com/caruno-git/Revera, GPL-3.0):
+ * pure black, borderless #1C1C1E cards with 14dp corners, white hairlines, the cover's accent.
+ */
+private val ReveraTokens = ClassicTokens.copy(
+    page = ReveraBackground,
+    surface = ReveraRaised,
+    edgeColor = ReveraBorder,
+    divider = Color.White.copy(alpha = 0.10f),
+    accentFollowsCover = true,
+)
+
 private fun LookTokens.copy(
     page: Color = this.page,
     surface: Color = this.surface,
@@ -247,6 +266,7 @@ fun lookTokens(look: Look): LookTokens = when (look) {
     Look.LIQUID_MUSIC -> LiquidTokens
     Look.STARRY_NIGHT -> StarryTokens
     Look.CUPERTINO, Look.SQUARED -> CupertinoTokens
+    Look.REVERA -> ReveraTokens
 }
 
 /*
@@ -299,8 +319,16 @@ object Immersive {
     val Separator: Color get() = Tokens.divider
     val SeparatorThickness: Dp get() = Tokens.dividerThickness
     val Text = Color.White
-    val TextSecondary: Color get() = if (LookPref.look == Look.CUPERTINO) CupertinoSecondary else StarrySubtext
-    val TextTertiary: Color get() = if (LookPref.look == Look.CUPERTINO) CupertinoTertiary else AstralLavender.copy(alpha = 0.50f)
+    val TextSecondary: Color get() = when (LookPref.look) {
+        Look.CUPERTINO -> CupertinoSecondary
+        Look.REVERA -> ReveraSecondary
+        else -> StarrySubtext
+    }
+    val TextTertiary: Color get() = when (LookPref.look) {
+        Look.CUPERTINO -> CupertinoTertiary
+        Look.REVERA -> ReveraTertiary
+        else -> AstralLavender.copy(alpha = 0.50f)
+    }
     /**
      * The Look's accent: Interactive and Glassify follow the cover (a chosen accent wins on Interactive),
      * Spotifusion is always #1DB954, LiquidMusic #FA2D48, Starry Night warm gold #FFF3C4.
@@ -313,6 +341,7 @@ object Immersive {
         Look.GLASSIFY -> GlassifyGlassFill
         Look.LIQUID_MUSIC -> LiquidMusicSurface
         Look.CUPERTINO, Look.SQUARED -> CupertinoGlassSolid
+        Look.REVERA -> ReveraGlass
         Look.SPOTIFUSION -> SpotifusionCard
         Look.STARRY_NIGHT -> StarryCard
         Look.CLASSIC, Look.IMMERSIVE -> StarryCard
@@ -321,6 +350,7 @@ object Immersive {
         Look.GLASSIFY -> GlassifyBorder
         Look.LIQUID_MUSIC -> LiquidMusicBorder
         Look.CUPERTINO, Look.SQUARED -> CupertinoBorder
+        Look.REVERA -> ReveraBorder
         Look.SPOTIFUSION -> Color.White.copy(alpha = 0.10f)
         Look.STARRY_NIGHT -> StarryHairline
         Look.CLASSIC, Look.IMMERSIVE -> Color.White.copy(alpha = 0.14f)
@@ -330,6 +360,7 @@ object Immersive {
         Look.SPOTIFUSION -> SpotifusionElevated
         Look.LIQUID_MUSIC -> Color(0xFF2C2C2E)
         Look.CUPERTINO, Look.SQUARED -> CupertinoElevated
+        Look.REVERA -> ReveraElevated
         Look.GLASSIFY -> Color.White.copy(alpha = 0.14f)
         else -> Color(0xFF1E3250)
     }
