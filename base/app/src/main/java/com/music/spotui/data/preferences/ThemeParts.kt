@@ -37,8 +37,8 @@ enum class ThemePart(
     @StringRes val detail: Int,
     val styles: List<List<Look>>,
 ) {
-    PLAYER("player", ThemeSection.SHELL, R.string.theme_part_player, R.string.theme_part_player_detail, playerStyles),
-    MINI_PLAYER("mini_player", ThemeSection.SHELL, R.string.theme_part_mini_player, R.string.theme_part_mini_player_detail, playerStyles),
+    PLAYER("player", ThemeSection.SHELL, R.string.theme_part_player, R.string.theme_part_player_detail, playerShellStyles),
+    MINI_PLAYER("mini_player", ThemeSection.SHELL, R.string.theme_part_mini_player, R.string.theme_part_mini_player_detail, playerShellStyles),
     TAB_BAR(
         "tab_bar", ThemeSection.SHELL, R.string.theme_part_tab_bar, R.string.theme_part_tab_bar_detail,
         listOf(
@@ -88,6 +88,11 @@ enum class ThemePart(
 
 private val playerStyles = listOf(
     listOf(REVERA), listOf(SQUARED), listOf(IMMERSIVE, GLASSIFY, LIQUID_MUSIC, STARRY_NIGHT, CUPERTINO), listOf(CLASSIC, SPOTIFUSION),
+)
+
+/** The player and mini player: Cupertino's differ from the interactive ones it shares its icons with. */
+private val playerShellStyles = listOf(
+    listOf(REVERA), listOf(SQUARED), listOf(IMMERSIVE, GLASSIFY, LIQUID_MUSIC, STARRY_NIGHT), listOf(CUPERTINO), listOf(CLASSIC, SPOTIFUSION),
 )
 
 private val tabPageStyles = listOf(
