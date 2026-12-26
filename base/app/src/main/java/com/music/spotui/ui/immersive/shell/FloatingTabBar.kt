@@ -72,7 +72,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.collectAsState
 import com.music.spotui.ui.immersive.shell.backdrop.backdrops.layerBackdrop
 import com.music.spotui.ui.immersive.shell.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.runtime.LaunchedEffect
@@ -102,7 +101,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.music.spotui.data.preferences.AstralThemePref
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.ui.look.LocalLook
 import kotlin.math.roundToInt
@@ -238,10 +236,10 @@ private fun ExpandedTabs(
     pill.reduceMotion = reduceMotion
     // With Liquid Glass on, the lifted pill is a lens refracting the bar's glass and its tabs
     // (recorded below); without it, the plain lifted pill carries the whole motion.
+    // Glassify's bar is frosted and has no Liquid Glass switch: its lens reads the frost's recording.
     val page = LocalImmersiveBackdrop.current ?: if (
         LocalLook.current == Look.GLASSIFY &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        AstralThemePref.liquidGlassRefraction.collectAsState().value
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     ) {
         LocalImmersiveFrostPage.current
     } else {

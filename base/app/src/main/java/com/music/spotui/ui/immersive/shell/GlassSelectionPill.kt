@@ -1,11 +1,14 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later,
  * app/src/main/java/com/music/bitchord/ui/components/floatingtabbar/GlassSelectionPill.kt at edc1e6f.
- * The selection pill's motion and structure follow BitChord.
+ * Modified for Myspoti, 2026-10: the physics ([GlassPillMotion]) is unchanged; the glass is drawn
+ * while Liquid Glass is on, and a plain lifted pill ([LiftedSelectionPill]) stands in for it otherwise.
  *
  * The pill's glass follows Square (https://github.com/Lelonio/Square), GPL-3.0,
- * Copyright (C) Lelonio, app/src/main/java/dev/lelonio/square/ui/glass/LiquidBottomTabs.kt at 139441f.
- * Modified for Astral, 2026-12.
+ * Copyright (C) Lelonio, app/src/main/java/dev/lelonio/square/ui/glass/LiquidBottomTabs.kt at 139441f,
+ * itself vendored from the Backdrop catalog app (https://github.com/Kyant0/AndroidLiquidGlass, Apache-2.0).
+ * Modified for Astral, 2026-12: the pill's two glass layers only, driven by [GlassPillMotion] and
+ * reading Astral's recorded page, bar and tab row.
  */
 
 /*
