@@ -10,6 +10,9 @@
 ### Fixed
 
 - **Squared Look**: an artist's page no longer crashes when Spotify lists the same release twice in one row, such as "Appears on".
+### Fixed
+
+- Music playing in the background should no longer crackle or lag when the screen turns on to the lock screen. The built-in Spotify player now keeps 500 ms to 1 s of decoded audio ready, like the player for local songs and extensions, and Soloist's audio threads run at audio priority. The Logbook records a line when playback runs out of audio.
 
 ## v1.1.13
 
