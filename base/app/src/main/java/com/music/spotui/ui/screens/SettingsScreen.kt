@@ -500,7 +500,7 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.HideDjPref.on,
                 onChecked = { com.music.spotui.data.preferences.HideDjPref.set(ctx, it) },
             )
-            val currentLook = com.music.spotui.ui.look.LocalLook.current
+            val currentLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
             // Material You: the wallpaper's accent (Android 12+), in place of the one picked below (Astral Basic only).
             if (currentLook == com.music.spotui.data.preferences.Look.CLASSIC &&
                 com.music.spotui.data.preferences.DynamicColorPref.available
@@ -520,6 +520,14 @@ fun SettingsScreen(navController: NavController) {
                 onChecked = { com.music.spotui.data.preferences.AppFontPref.set(ctx, it) },
             )
             LookRow()
+            // Customize theme: a look for each part of the app.
+            Column(
+                Modifier.fillMaxWidth().clickable { navController.navigate(com.music.spotui.ui.navigation.Routes.ThemeParts.route) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(stringResource(R.string.theme_parts_title), color = AppText, fontSize = 16.sp)
+                Text(stringResource(R.string.theme_parts_row_detail), color = AppMuted, fontSize = 12.sp)
+            }
             SpicyThemeRow()
             PerformanceModeRow()
             OrientationRow()

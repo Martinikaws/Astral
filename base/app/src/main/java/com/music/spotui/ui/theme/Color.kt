@@ -15,8 +15,9 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import com.music.spotui.data.preferences.Look
-import com.music.spotui.data.preferences.LookPref
 import com.music.spotui.data.preferences.StarryNightPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 
 /** Bumped when [StarryNightPref.enabled] toggles so all Compose readers of [AppBackground] / [GridBackground] recompose. */
 internal var starryNightRevision by mutableIntStateOf(0)
@@ -102,7 +103,7 @@ val AppBackground: Color get() {
     return if (app.myspoti.power.EnergySettings.oledBlack) Color.Black
     else com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.BACKGROUND)
         ?: if (StarryNightPref.enabled.value) Color.Transparent
-        else when (LookPref.look) {
+        else when (ThemeParts.look(ThemePart.COLORS)) {
             Look.CLASSIC, Look.IMMERSIVE, Look.STARRY_NIGHT -> Color(0xFF0A1422)
             Look.SPOTIFUSION -> SpotifusionBackground
             Look.GLASSIFY -> GlassifyBackground
@@ -117,7 +118,7 @@ val GridBackground: Color get() {
     @Suppress("UNUSED_EXPRESSION")
     starryNightRevision
     return com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.SURFACE)
-        ?: when (LookPref.look) {
+        ?: when (ThemeParts.look(ThemePart.COLORS)) {
             Look.SPOTIFUSION -> SpotifusionCard
             Look.GLASSIFY -> GlassifySurface
             Look.LIQUID_MUSIC -> LiquidMusicGroup
@@ -132,7 +133,7 @@ val GridBackground: Color get() {
 val AppPalette: Color get() = AppAccent
 val AppAccent: Color get() =
     com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.ACCENT)
-        ?: lookAccentOrNull(LookPref.look)
+        ?: lookAccentOrNull(ThemeParts.look(ThemePart.COLORS))
         ?: (com.music.spotui.data.preferences.DynamicColorPref.accent()
             ?: com.music.spotui.data.api.SupportReminder.accentColor.takeUnless {
                 it == com.music.spotui.data.api.SupportReminder.Accent.GREEN.color

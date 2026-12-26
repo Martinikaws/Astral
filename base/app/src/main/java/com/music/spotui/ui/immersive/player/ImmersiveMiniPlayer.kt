@@ -157,7 +157,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
                 // Play and pause swap as in the full player.
                 com.music.spotui.ui.components.GlyphSwap(playing) { on ->
                     Icon(
-                        imageVector = if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        painter = com.music.spotui.ui.look.themeIcon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow),
                         contentDescription = stringResource(if (on) R.string.immersive_player_pause else R.string.immersive_player_play),
                         tint = Immersive.Text,
                         modifier = Modifier.size(GLYPH_SIZE),
@@ -174,7 +174,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.SkipNext,
+                painter = com.music.spotui.ui.look.themeIcon(Icons.Rounded.SkipNext),
                 contentDescription = stringResource(R.string.immersive_player_next),
                 tint = Immersive.Text,
                 modifier = Modifier.size(GLYPH_SIZE),

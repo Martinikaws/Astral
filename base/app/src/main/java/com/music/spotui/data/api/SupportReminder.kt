@@ -10,7 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.music.spotui.data.preferences.Look
-import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 
 /**
  * Donations and their thank-yous. Reminders: a day after first use, then every 8 to 12 days
@@ -90,7 +91,7 @@ object SupportReminder {
     }
 
     /** The colour the active look uses for its accent (Spotify green unless another was chosen in Settings). */
-    val accentColor: Color get() = accentOf(LookPref.look).color
+    val accentColor: Color get() = accentOf(ThemeParts.look(ThemePart.COLORS)).color
 
     /** When the next reminder is due. */
     fun nextAt(firstSeen: Long, lastShown: Long, level: Level, supportedAt: Long): Long = when (level) {

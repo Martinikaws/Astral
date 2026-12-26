@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import com.music.spotui.data.preferences.Look
 import com.music.spotui.data.preferences.LookPref
 import com.music.spotui.data.preferences.StarryNightPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 import com.music.spotui.ui.immersive.squared.LocalSquaredTabletClearance
 import com.music.spotui.ui.look.ImmersiveDisplay
 import com.music.spotui.ui.look.ImmersiveSans
@@ -269,14 +271,49 @@ fun lookTokens(look: Look): LookTokens = when (look) {
     Look.REVERA -> ReveraTokens
 }
 
+/** The last mix [themeTokens] made, kept until a part changes. */
+private class TokenMix(val base: Look, val colors: Look, val cards: Look, val titles: Look, val tokens: LookTokens)
+@Volatile private var tokenMix: TokenMix? = null
+
+/**
+ * The tokens of [base] with the colours of [colors], the corners, borders and groups of [cards] and the
+ * titles of [titles] (Settings > Display > Customize theme). The page margin stays [base]'s.
+ */
+internal fun themeTokens(base: Look, colors: Look, cards: Look, titles: Look): LookTokens {
+    if (colors == base && cards == base && titles == base) return lookTokens(base)
+    tokenMix?.let { if (it.base == base && it.colors == colors && it.cards == cards && it.titles == titles) return it.tokens }
+    val shape = lookTokens(cards)
+    val text = lookTokens(titles)
+    val mix = lookTokens(colors).copy(
+        edge = shape.edge,
+        groupStyle = shape.groupStyle,
+        cardRadius = shape.cardRadius,
+        groupRadius = shape.groupRadius,
+        buttonRadius = shape.buttonRadius,
+        chromeRadius = shape.chromeRadius,
+        dividerThickness = shape.dividerThickness,
+        titleWeight = text.titleWeight,
+        titleSpacing = text.titleSpacing,
+        largeTitleSize = text.largeTitleSize,
+        gutter = lookTokens(base).gutter,
+    )
+    tokenMix = TokenMix(base, colors, cards, titles, mix)
+    return mix
+}
+
 /*
  * The Immersive looks' tokens, shared by every interactive screen so they read as one shell, each
  * Look with its own identity (see [LookTokens]): Interactive's cover accent, Spotifusion's flat green,
  * Glassify's specular frosted glass, LiquidMusic's black iOS lists, Starry Night's navy sky.
  */
 object Immersive {
-    /** The active Look's token set (reads [LookPref.look], so a screen using it follows a switch live). */
-    val Tokens: LookTokens get() = lookTokens(LookPref.look)
+    /** The look the colours are of: the app's, or the one chosen for them (see [ThemeParts]). */
+    private val colors: Look get() = ThemeParts.look(ThemePart.COLORS)
+    private val cards: Look get() = ThemeParts.look(ThemePart.CARDS)
+    private val titles: Look get() = ThemeParts.look(ThemePart.TITLES)
+
+    /** The token set in use (reads [LookPref.look] and [ThemeParts], so a screen using it follows a switch live). */
+    val Tokens: LookTokens get() = themeTokens(LookPref.look, colors, cards, titles)
 
     // Colours.
     /** Transparent while the star backdrop is drawn so the root StarryNightBackdrop shines through cleanly. */
@@ -287,20 +324,20 @@ object Immersive {
         else com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.BACKGROUND)
             ?: if (StarryNightPref.enabled.value) Color.Transparent
             // Glassify's pages let the blurred cover ambient (drawn at the root) through.
-            else if (LookPref.look == Look.GLASSIFY) Color.Transparent
+            else if (colors == Look.GLASSIFY) Color.Transparent
             else Tokens.page
     }
     /**
      * An opaque fill for what floats over moving content (menus, dialogs, a dragged row): [Raised] where that
      * is opaque already, a solid cool dark for Glassify's 8% glass and Starry Night's translucent navy.
      */
-    val Popup: Color get() = when (LookPref.look) {
+    val Popup: Color get() = when (colors) {
         Look.GLASSIFY -> Color(0xFF1B2230)
         Look.STARRY_NIGHT -> StarryCardOpaque
         else -> Raised.copy(alpha = 1f)
     }
     /** The wash at the top of a detail page (album, playlist), from the cover's [tint] into the page. */
-    fun headerWash(tint: Color): Color = when (LookPref.look) {
+    fun headerWash(tint: Color): Color = when (colors) {
         Look.LIQUID_MUSIC -> androidx.compose.ui.graphics.lerp(Color.Black, tint, 0.20f)
         Look.CUPERTINO, Look.SQUARED -> androidx.compose.ui.graphics.lerp(Color.Black, tint, 0.30f)
         Look.GLASSIFY -> tint.copy(alpha = 0.38f)
@@ -312,19 +349,19 @@ object Immersive {
         @Suppress("UNUSED_EXPRESSION")
         starryNightRevision
         return com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.SURFACE)
-            ?: if (StarryNightPref.enabled.value && LookPref.look.let { it == Look.CLASSIC || it == Look.IMMERSIVE }) StarryCard
+            ?: if (StarryNightPref.enabled.value && colors.let { it == Look.CLASSIC || it == Look.IMMERSIVE }) StarryCard
             else Tokens.surface
     }
     /** The line between the rows of a group. */
     val Separator: Color get() = Tokens.divider
     val SeparatorThickness: Dp get() = Tokens.dividerThickness
     val Text = Color.White
-    val TextSecondary: Color get() = when (LookPref.look) {
+    val TextSecondary: Color get() = when (colors) {
         Look.CUPERTINO -> CupertinoSecondary
         Look.REVERA -> ReveraSecondary
         else -> StarrySubtext
     }
-    val TextTertiary: Color get() = when (LookPref.look) {
+    val TextTertiary: Color get() = when (colors) {
         Look.CUPERTINO -> CupertinoTertiary
         Look.REVERA -> ReveraTertiary
         else -> AstralLavender.copy(alpha = 0.50f)
@@ -334,10 +371,10 @@ object Immersive {
      * Spotifusion is always #1DB954, LiquidMusic #FA2D48, Starry Night warm gold #FFF3C4.
      */
     val Accent: Color get() = com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.ACCENT)
-        ?: lookAccentOrNull(LookPref.look)
+        ?: lookAccentOrNull(colors)
         ?: (com.music.spotui.data.preferences.DynamicColorPref.accent()
             ?: com.music.spotui.data.api.SupportReminder.accentColor)
-    val GlassFill: Color get() = when (LookPref.look) {
+    val GlassFill: Color get() = when (colors) {
         Look.GLASSIFY -> GlassifyGlassFill
         Look.LIQUID_MUSIC -> LiquidMusicSurface
         Look.CUPERTINO, Look.SQUARED -> CupertinoGlassSolid
@@ -346,7 +383,7 @@ object Immersive {
         Look.STARRY_NIGHT -> StarryCard
         Look.CLASSIC, Look.IMMERSIVE -> StarryCard
     }
-    val GlassEdge: Color get() = when (LookPref.look) {
+    val GlassEdge: Color get() = when (colors) {
         Look.GLASSIFY -> GlassifyBorder
         Look.LIQUID_MUSIC -> LiquidMusicBorder
         Look.CUPERTINO, Look.SQUARED -> CupertinoBorder
@@ -356,7 +393,7 @@ object Immersive {
         Look.CLASSIC, Look.IMMERSIVE -> Color.White.copy(alpha = 0.14f)
     }
     /** A second, raised level of surface (a pressed card, a menu): the Look's raised grey on flat Looks. */
-    val Elevated: Color get() = when (LookPref.look) {
+    val Elevated: Color get() = when (colors) {
         Look.SPOTIFUSION -> SpotifusionElevated
         Look.LIQUID_MUSIC -> Color(0xFF2C2C2E)
         Look.CUPERTINO, Look.SQUARED -> CupertinoElevated
@@ -376,7 +413,7 @@ object Immersive {
     val Group: Shape get() = RoundedCornerShape(Tokens.groupRadius)
     val Button: Shape get() = RoundedCornerShape(Tokens.buttonRadius)
     /** The search field: Cupertino's 10 dp rounded rectangle, the button shape otherwise. */
-    val Field: Shape get() = if (LookPref.look == Look.CUPERTINO) RoundedCornerShape(10.dp) else Button
+    val Field: Shape get() = if (cards == Look.CUPERTINO) RoundedCornerShape(10.dp) else Button
     /** The floating mini player: a capsule, rounder or squarer with the Look. */
     val MiniPlayerShape: Shape get() = RoundedCornerShape(Tokens.chromeRadius)
     /** The tablet sidebar's panel (and what a new Look restyles it with): same corners as the mini player. */
@@ -387,6 +424,7 @@ object Immersive {
     private class Type(
         val sans: androidx.compose.ui.text.font.FontFamily,
         val look: Look,
+        val secondary: Color,
         display: androidx.compose.ui.text.font.FontFamily,
     ) {
         private val t = lookTokens(look)
@@ -401,27 +439,29 @@ object Immersive {
             fontWeight = if (t.titleWeight == FontWeight.Light) FontWeight.Normal else FontWeight.SemiBold,
             letterSpacing = t.titleSpacing / 2,
         )
-        // Cupertino reads as iOS text: 17 / 15 / 13 sp, the secondary text its system grey.
+        // Cupertino reads as iOS text: 17 / 15 / 13 sp.
         private val ios = look == Look.CUPERTINO
         val body = base.copy(fontSize = if (ios) 17.sp else 16.sp, lineHeight = if (ios) 22.sp else 21.sp)
         val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
         val subhead = base.copy(
             fontSize = if (ios) 15.sp else 14.sp, lineHeight = if (ios) 20.sp else 19.sp,
-            color = if (ios) CupertinoSecondary else TextSecondary,
+            color = secondary,
         )
         val caption = base.copy(
             fontSize = if (ios) 13.sp else 12.sp, lineHeight = if (ios) 18.sp else 16.sp,
-            color = if (ios) CupertinoSecondary else TextSecondary,
+            color = secondary,
         )
         val lyric = shown.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
     }
-    // The styles of the font in use, made again only when the font or the Look changes. Reading the
+    // The styles of the font in use, made again only when the font, the titles or their colour change. Reading the
     // font reads its setting: a screen drawn with these styles redraws when it changes.
     @Volatile private var type: Type? = null
     private fun type(): Type {
         val sans = ImmersiveSans
-        val look = LookPref.look
-        return type?.takeIf { it.sans === sans && it.look == look } ?: Type(sans, look, ImmersiveDisplay).also { type = it }
+        val look = titles
+        val secondary = TextSecondary
+        return type?.takeIf { it.sans === sans && it.look == look && it.secondary == secondary }
+            ?: Type(sans, look, secondary, ImmersiveDisplay).also { type = it }
     }
     val LargeTitle: TextStyle get() = type().largeTitle
     val Title: TextStyle get() = type().title
@@ -516,7 +556,7 @@ private fun specularBrush() = Brush.linearGradient(
 
 /** A translucent bar or capsule (tab bar, mini player, menus). */
 fun Modifier.glass(shape: Shape = CircleShape): Modifier =
-    when (LookPref.look) {
+    when (ThemeParts.look(ThemePart.COLORS)) {
         Look.GLASSIFY -> this
             .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))
             .background(GlassifyGlassFill, shape)

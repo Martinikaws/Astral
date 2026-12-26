@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
+import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 import com.music.spotui.ui.theme.AppBackground
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +50,10 @@ import com.music.spotui.ui.screens.QueueScreen
 import com.music.spotui.ui.screens.SearchScreen
 import com.music.spotui.ui.immersive.motion.ImmersiveMotion.Pages as IPages
 import com.music.spotui.ui.immersive.motion.ImmersiveMotion.PageFade as IFade
+import com.music.spotui.ui.immersive.shell.LocalImmersiveBackdrop
+import com.music.spotui.ui.immersive.shell.LocalImmersiveFrostPage
+import com.music.spotui.ui.immersive.shell.LocalImmersiveHaze
+import com.music.spotui.ui.immersive.shell.immersiveHazeSource
 
 @Composable
 fun MyNavHost(
@@ -59,7 +66,7 @@ fun MyNavHost(
     val startDestination = Routes.Home.route
     // The look (Settings > Display) is read through State objects: the graph builder and the
     // transitions keep the same lambdas, so a switch never rebuilds the graph (or the back stack).
-    val immersiveState = androidx.compose.runtime.rememberUpdatedState(isImmersive())
+    val immersiveState = androidx.compose.runtime.rememberUpdatedState(LookPref.look.isImmersive())
     val reduceState = androidx.compose.runtime.rememberUpdatedState(com.music.spotui.ui.look.rememberReduceMotion())
 
     com.music.spotui.ui.components.ArtistChooserHost()
@@ -76,15 +83,15 @@ fun MyNavHost(
         popEnterTransition = { if (immersiveState.value) IPages.popEnter(reduceState.value)(this) else if (reduceState.value) EnterTransition.None else navPopEnter(initialState, targetState) },
         popExitTransition = { if (immersiveState.value) IPages.popExit(reduceState.value)(this) else if (reduceState.value) ExitTransition.None else navPopExit(initialState, targetState) },
     ){
-        page(Routes.Home.route){
+        page(Routes.Home.route, part = ThemePart.HOME) {
             if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredHomeHost(navHostController)
             else if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveHomeScreen(navHostController) else HomeScreen(navHostController)
         }
-        page(Routes.Search.route){
+        page(Routes.Search.route, part = ThemePart.SEARCH) {
             if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredSearchHost(navHostController)
             else if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveSearchScreen(navHostController) else SearchScreen(navHostController)
         }
-        page(Routes.Library.route) {
+        page(Routes.Library.route, part = ThemePart.LIBRARY) {
             if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredLibraryHost(navHostController)
             else if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveLibraryScreen(navHostController) else LibraryScreen(navHostController)
         }
@@ -133,11 +140,11 @@ fun MyNavHost(
             if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveNewReleasesScreen(navHostController) else com.music.spotui.ui.screens.NewReleasesScreen(navHostController)
         }
 
-        page(Routes.Episodes.route) {
+        page(Routes.Episodes.route, part = ThemePart.PODCAST) {
             if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveEpisodesScreen(navHostController) else com.music.spotui.ui.screens.EpisodesScreen(navHostController)
         }
 
-        page(Routes.NewEpisodes.route) {
+        page(Routes.NewEpisodes.route, part = ThemePart.PODCAST) {
             if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveNewEpisodesScreen(navHostController) else com.music.spotui.ui.screens.NewEpisodesScreen(navHostController)
         }
 
@@ -159,18 +166,24 @@ fun MyNavHost(
             if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveWhatsNewScreen(navHostController) else com.music.spotui.ui.screens.WhatsNewScreen(navHostController)
         }
 
-        page(Routes.Liked.route){
+        page(Routes.Liked.route, part = ThemePart.COLLECTION) {
             if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredCollectionHost(navHostController, type = "liked", id = "") else
             PageStyleContent(
+                part = ThemePart.COLLECTION,
                 basic = { ContextScreen(navHostController, type = "liked", id = "") },
                 glass = { com.music.spotui.ui.immersive.screens.ImmersiveContextScreen(navHostController, type = "liked", id = "") },
             )
         }
 
         // Settings: sound quality, downloads, data, display, language.
-        page(Routes.Settings.route){
+        page(Routes.Settings.route, part = ThemePart.SETTINGS) {
             if (com.music.spotui.ui.look.LocalLook.current == com.music.spotui.data.preferences.Look.SQUARED) com.music.spotui.ui.immersive.squared.settings.SquaredSettingsScreen(navHostController)
             else if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveSettingsScreen(navHostController) else com.music.spotui.ui.screens.SettingsScreen(navHostController)
+        }
+
+        // Settings > Display > Customize theme: the look of each part, one page for every look.
+        page(Routes.ThemeParts.route, part = ThemePart.SETTINGS) {
+            com.music.spotui.ui.immersive.pages.ThemePartsPage(back = { navHostController.popBackStack() })
         }
 
         page(Routes.Spotiflac.route) {
@@ -215,6 +228,7 @@ fun MyNavHost(
                 navArgument("artist") { defaultValue = "" },
                 navArgument("albumId") { defaultValue = "" },
             ),
+            part = ThemePart.COLLECTION,
         ) { navBackStackEntry ->
 
             /* Extracting the id from the route */
@@ -225,6 +239,7 @@ fun MyNavHost(
             uId?.let { name ->
                 if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredAlbumHost(navHostController, name = name, artist = artist, id = albumId) else
                 PageStyleContent(
+                    part = ThemePart.COLLECTION,
                     basic = { AlbumByIdScreen(navHostController, name = name, artist = artist, id = albumId) },
                     glass = { com.music.spotui.ui.immersive.screens.ImmersiveAlbumByIdScreen(navHostController, name = name, artist = artist, id = albumId) },
                 )
@@ -234,12 +249,14 @@ fun MyNavHost(
         page(
             "${Routes.Playlist.route}/{pId}?name={name}",
             arguments = listOf(navArgument("name") { defaultValue = "" }),
+            part = ThemePart.COLLECTION,
         ) { navBackStackEntry ->
             val pId = navBackStackEntry.arguments?.getString("pId")
             val name = navBackStackEntry.arguments?.getString("name").orEmpty()
             pId?.let {
                 if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredCollectionHost(navHostController, type = "playlist", id = it) else
                 PageStyleContent(
+                    part = ThemePart.COLLECTION,
                     basic = { ContextScreen(navHostController, type = "playlist", id = it) },
                     glass = { com.music.spotui.ui.immersive.screens.ImmersiveContextScreen(navHostController, type = "playlist", id = it) },
                 )
@@ -262,10 +279,11 @@ fun MyNavHost(
             }
         }
 
-        page("$LIKED_BY_ARTIST_ROUTE/{key}") { navBackStackEntry ->
+        page("$LIKED_BY_ARTIST_ROUTE/{key}", part = ThemePart.COLLECTION) { navBackStackEntry ->
             navBackStackEntry.arguments?.getString("key")?.let {
                 if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredCollectionHost(navHostController, type = "liked-artist", id = it) else
                 PageStyleContent(
+                    part = ThemePart.COLLECTION,
                     basic = { ContextScreen(navHostController, type = "liked-artist", id = it) },
                     glass = { com.music.spotui.ui.immersive.screens.ImmersiveContextScreen(navHostController, type = "liked-artist", id = it) },
                 )
@@ -283,6 +301,7 @@ fun MyNavHost(
         page(
             "${Routes.Show.route}/{sId}?name={name}",
             arguments = listOf(navArgument("name") { defaultValue = "" }),
+            part = ThemePart.PODCAST,
         ) { navBackStackEntry ->
             val sId = navBackStackEntry.arguments?.getString("sId")
             val name = navBackStackEntry.arguments?.getString("name").orEmpty()
@@ -292,6 +311,7 @@ fun MyNavHost(
         page(
             "${Routes.Episode.route}/{eId}?name={name}",
             arguments = listOf(navArgument("name") { defaultValue = "" }),
+            part = ThemePart.PODCAST,
         ) { navBackStackEntry ->
             val eId = navBackStackEntry.arguments?.getString("eId")
             val name = navBackStackEntry.arguments?.getString("name").orEmpty()
@@ -314,6 +334,7 @@ fun MyNavHost(
         page(
             "${Routes.ArtistReleases.route}/{aString}?id={artistId}",
             arguments = listOf(navArgument("artistId") { defaultValue = "" }),
+            part = ThemePart.ARTIST,
         ) { navBackStackEntry ->
             val aId = navBackStackEntry.arguments?.getString("aString")
             val artistId = navBackStackEntry.arguments?.getString("artistId").orEmpty()
@@ -323,6 +344,7 @@ fun MyNavHost(
         page(
             "${Routes.Artist.route}/{aString}?id={artistId}",
             arguments = listOf(navArgument("artistId") { defaultValue = "" }),
+            part = ThemePart.ARTIST,
         ) { navBackStackEntry ->
 
             /* Extracting the id from the route */
@@ -332,6 +354,7 @@ fun MyNavHost(
             aId?.let { aid->
                 if (isSquared()) com.music.spotui.ui.immersive.squared.screens.SquaredArtistHost(navHostController, aid, artistId) else
                 PageStyleContent(
+                    part = ThemePart.ARTIST,
                     basic = { ArtistScreen(navHostController, aid, artistId) },
                     glass = { com.music.spotui.ui.immersive.screens.ImmersiveArtistScreen(navHostController, aid, artistId) },
                 )
@@ -340,15 +363,20 @@ fun MyNavHost(
     }
 }
 
-/** Renders Playlist, Album, and Artist pages according to the active Look (or explicit [com.music.spotui.data.preferences.PageStylePref] override). */
+/**
+ * Renders Playlist, Album, and Artist pages according to the page's Look (or explicit
+ * [com.music.spotui.data.preferences.PageStylePref] override, which a look chosen for [part] wins over).
+ */
 @Composable
 private fun PageStyleContent(
+    part: ThemePart,
     basic: @Composable () -> Unit,
     glass: @Composable () -> Unit,
 ) {
     when {
         isSpotifusionLook() -> SpotifusionWrapper(basic)
         isImmersive() -> glass()
+        ThemeParts.chosen(part) != null -> basic()
         else -> when (com.music.spotui.data.preferences.PageStylePref.style) {
             com.music.spotui.data.preferences.PageStyle.ORPHEON_BASIC -> basic()
             com.music.spotui.data.preferences.PageStyle.ORPHEON_GLASS -> glass()
@@ -456,10 +484,14 @@ private fun navPopExit(from: NavBackStackEntry, to: NavBackStackEntry): ExitTran
     else -> pageOut(toLeft = false)
 }
 
-/** A destination on an opaque background, so sliding pages never show through each other. */
+/**
+ * A destination on an opaque background, so sliding pages never show through each other, drawn in
+ * the look of its [part] (Settings > Display > Customize theme).
+ */
 private fun NavGraphBuilder.page(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
+    part: ThemePart = ThemePart.OTHER_PAGES,
     content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
 ) = composable(route, arguments = arguments) { entry ->
     val scope = this
@@ -468,10 +500,17 @@ private fun NavGraphBuilder.page(
             scope.transition.currentState == scope.transition.targetState
         }
     }
-    val immersive = isImmersive()
+    val look = ThemeParts.look(part)
+    val immersive = look.isImmersive()
+    // The pages move as the app's look moves them, whatever each one is drawn in.
+    val pushed = LookPref.look.isImmersive()
+    // The glass over the pages (tab bar, mini player) samples what a page records of itself. The
+    // interactive pages do; under a tab bar or mini player of theirs the other pages are recorded whole.
+    val recordWhole = ThemeParts.chromeReadsPage && (!immersive || (look == com.music.spotui.data.preferences.Look.SQUARED && part.hasSquaredPage))
+    val recorded = if (recordWhole) Modifier.immersiveHazeSource() else Modifier
     // Immersive: the page runs its own fade (ImmersiveMotion.PageFade) and hands it to the Liquid
     // Glass recording it, which then fades with it on every frame of the transition.
-    val fade = if (!immersive) null else scope.transition.animateFloat(
+    val fade = if (!pushed) null else scope.transition.animateFloat(
         transitionSpec = {
             val ms = if (targetState == androidx.compose.animation.EnterExitState.Visible) IFade.enterMs else IFade.exitMs
             tween(ms)
@@ -481,6 +520,11 @@ private fun NavGraphBuilder.page(
     val alpha = androidx.compose.runtime.remember(fade) { { fade?.value ?: 1f } }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalPageSettled provides settled,
+        com.music.spotui.ui.look.LocalLook provides look,
+        // Recorded whole, the page must not record itself again (nor blur its own recording).
+        LocalImmersiveHaze provides if (recordWhole) null else LocalImmersiveHaze.current,
+        LocalImmersiveBackdrop provides if (recordWhole) null else LocalImmersiveBackdrop.current,
+        LocalImmersiveFrostPage provides if (recordWhole) null else LocalImmersiveFrostPage.current,
         com.music.spotui.ui.immersive.shell.backdrop.backdrops.LocalBackdropSourceAlpha provides alpha,
     ) {
         // Large windows: detail pages (album, playlist, artist, settings…) keep a readable width,
@@ -489,7 +533,7 @@ private fun NavGraphBuilder.page(
         val capped = com.music.spotui.ui.components.windowSize().large &&
             entry.destination.route?.substringBefore('/')?.substringBefore('?') !in FullWidthRoutes
         val pageBg = pageBackgroundVeil(immersive)
-        Box(Modifier.fillMaxSize()
+        Box(recorded.fillMaxSize()
             .then(if (fade == null) Modifier else Modifier.graphicsLayer { this.alpha = fade.value })
             .then(if (pageBg == androidx.compose.ui.graphics.Color.Transparent) Modifier else Modifier.background(pageBg))) {
             Box(
@@ -517,7 +561,7 @@ fun pageBackgroundVeil(immersive: Boolean): androidx.compose.ui.graphics.Color {
         // A single light translucent veil while the stars are drawn, so transitions don't ghost while stars stay
         // crisp. Only the Starry Night Look has the navy one; the stars extra on another Look is veiled in that
         // Look's own page colour, so each Look keeps its colours.
-        val look = com.music.spotui.ui.look.LocalLook.current
+        val look = ThemeParts.look(ThemePart.COLORS)
         val pageBg: androidx.compose.ui.graphics.Color = if (starryActive) {
             if (look == com.music.spotui.data.preferences.Look.STARRY_NIGHT) androidx.compose.ui.graphics.Color(0xB80A1422)
             else com.music.spotui.ui.immersive.lookTokens(look).page.copy(alpha = 0.72f)

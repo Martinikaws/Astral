@@ -147,7 +147,9 @@ fun PlayPauseIcon(
 ) {
     GlyphSwap(playing) { isPlaying ->
         Icon(
-            painter = painterResource(if (isPlaying) R.drawable.ic_playing else R.drawable.play_svgrepo_com),
+            painter = com.music.spotui.ui.look.themeGlyph(
+                if (isPlaying) com.music.spotui.ui.look.ThemeGlyph.PAUSE else com.music.spotui.ui.look.ThemeGlyph.PLAY,
+            ) ?: painterResource(if (isPlaying) R.drawable.ic_playing else R.drawable.play_svgrepo_com),
             contentDescription = contentDescription,
             tint = tint,
             modifier = modifier,

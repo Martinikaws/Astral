@@ -795,7 +795,7 @@ private fun TransportGlyph(
     ) {
         com.music.spotui.ui.components.GlyphSwap(iconRes) { res ->
             Icon(
-                painter = painterResource(res),
+                painter = com.music.spotui.ui.look.themeIcon(res),
                 contentDescription = contentDescription,
                 tint = Color.White,
                 modifier = Modifier

@@ -6,6 +6,8 @@
  */
 package com.music.spotui.ui.immersive.squared
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -18,6 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -29,6 +34,8 @@ import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.immersive.player.ImmersivePlayerActions
 import com.music.spotui.ui.immersive.player.ImmersivePlayerState
 import com.music.spotui.ui.immersive.player.rememberImmersivePlayer
+import com.music.spotui.ui.immersive.shell.immersiveGlassSurface
+import com.music.spotui.ui.immersive.squared.player.FloatingMiniPlayer
 import com.music.spotui.ui.immersive.squared.player.PlaybackState
 import com.music.spotui.ui.immersive.squared.player.QueueActions
 import com.music.spotui.ui.immersive.squared.player.QueueEntry
@@ -62,8 +69,9 @@ class SquaredPlayerModel(
     val song: com.music.spotui.data.entity.SongsModel?,
 )
 
+/** [full] off leaves out what only Squared's full player draws (lyrics, Canvas, catalogue art), when another look's player is used. */
 @Composable
-fun rememberSquaredPlayer(navController: NavController): SquaredPlayerModel {
+fun rememberSquaredPlayer(navController: NavController, full: Boolean = true): SquaredPlayerModel {
     val bridge = rememberImmersivePlayer(navController)
     val s = bridge.state
     val np by SongPlayer.nowPlaying
@@ -71,30 +79,62 @@ fun rememberSquaredPlayer(navController: NavController): SquaredPlayerModel {
     val playback = remember(s, np.uri) { s.toPlaybackState(np.uri, np.contextUri) }
     val position = rememberSquaredPosition(s)
     val (queue, queueActions) = rememberSquaredQueue(s)
-    val lyrics = rememberSquaredLyrics()
-    val canvas = rememberSquaredCanvas(s)
-    val art = rememberSquaredArt(s, motionAllowed = rememberSquaredMotionAllowed(), hasCanvas = canvas != null)
+    val lyrics = if (full) rememberSquaredLyrics() else null
+    val canvas = if (full) rememberSquaredCanvas(s) else null
+    val art = if (full) rememberSquaredArt(s, motionAllowed = rememberSquaredMotionAllowed(), hasCanvas = canvas != null) else null
 
     return SquaredPlayerModel(
         playback = playback,
         positionMs = position,
         queue = queue,
         queueActions = queueActions,
-        lyrics = lyrics.lyrics,
-        shareableLyrics = lyrics.original,
-        lyricsLoading = lyrics.loading,
-        canTranslate = lyrics.canTranslate,
-        translationOn = lyrics.translationOn,
-        translating = lyrics.translating,
-        onTranslate = lyrics.onTranslate,
+        lyrics = lyrics?.lyrics,
+        shareableLyrics = lyrics?.original,
+        lyricsLoading = lyrics?.loading == true,
+        canTranslate = lyrics?.canTranslate == true,
+        translationOn = lyrics?.translationOn == true,
+        translating = lyrics?.translating == true,
+        onTranslate = lyrics?.onTranslate ?: {},
         canvas = canvas,
-        art = art.album,
-        artPending = art.pending,
+        art = art?.album,
+        artPending = art?.pending == true,
         onAnotherDevice = s.deviceName != null,
         liked = s.liked,
         actions = bridge.actions,
         song = s.song,
     )
+}
+
+/**
+ * Squared's mini player for another look's bar: the same strip, on that bar's glass. It opens the
+ * player on a tap; the pull that draws Squared's sheet up belongs to Squared's own bar.
+ */
+@Composable
+internal fun SquaredMiniPlayerBar(navController: NavController, modifier: Modifier = Modifier) {
+    val bridge = rememberImmersivePlayer(navController)
+    val s = bridge.state
+    val np by SongPlayer.nowPlaying
+    val playback = remember(s, np.uri) { s.toPlaybackState(np.uri, np.contextUri) }
+    if (!playback.hasItem) return
+    val position = rememberSquaredPosition(s)
+    val accent by rememberArtworkColor(playback.artworkUrl)
+    SquaredTheme(seed = accent, darkTheme = true) {
+        CappedFontScale {
+            FloatingMiniPlayer(
+                state = playback,
+                positionMs = position,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { PlayerSheet.miniTop = it.boundsInWindow().top }
+                    .immersiveGlassSurface(RoundedCornerShape(percent = 50)),
+                onClick = { PlayerSheet.show() },
+                onTogglePlay = bridge.actions.playPause,
+                onNext = bridge.actions.next,
+                onPrevious = bridge.actions.previous,
+                onSeek = bridge.actions.seekTo,
+            )
+        }
+    }
 }
 
 /** The position, read off Astral's player while the screen is on: about every frame while the

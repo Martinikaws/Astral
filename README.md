@@ -67,6 +67,7 @@ It still talks to other services, and they see what the request needs:
 ## ✨ Highlights
 
 - **9 Unified App-Wide Looks**: Pick between **Astral Basic**, **Astral Interactive**, **Spotifusion 1:1** (full Spotify layout & greens), **Glassify** (specular translucent glass cards & blurred cover backdrop), **LiquidMusic** (iOS-style inset lists, bold titles, red accent, plus a **Liquid Glass Refraction vs Frosted Glass** toggle), **Starry Night** (deep navy sky, twinkling stars, shooting stars and warm starlight gold), **Cupertino**, **Squared** and **Revera** (black pages, a cover you swipe between songs, the sung line under it) in First-Run Setup or Settings → Look.
+- **Customize Theme**: Mix the Looks part by part: player, mini player, tab bar, icons, each main page, colors, corners and titles, in Settings → Display → Customize theme.
 - **Starry Night**: Spicetify's **Starry Night** palette (`#000000` → `#142B44` night sky, `#152238` elevated cards, `#FFF3C4` starlight accent, `#4687D6` sky blue) is its own Look. A separate "stars behind any Look" toggle still draws the twinkling stars and shooting stars on top of the other Looks.
 - **Falling Star Boot Splash**: Cold-start animated curved comet & starlight reveal on launch.
 - **Fast-Start Playback & Lossless HiFi**:

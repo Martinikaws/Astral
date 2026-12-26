@@ -320,7 +320,7 @@ fun ImmersiveLyricsPanel(
                 }
                 // The sung line is white, tinted by the Look: starlight gold on Starry Night, a breath of the
                 // cover's accent on Glassify.
-                val look = com.music.spotui.data.preferences.LookPref.look
+                val look = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
                 val activeColor = when {
                     customSpicy -> Color(spicyPreset.accentHex)
                     look == com.music.spotui.data.preferences.Look.STARRY_NIGHT -> StarryAccent

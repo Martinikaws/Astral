@@ -16,7 +16,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.music.spotui.data.preferences.Look
-import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 
 /**
  * Astral's dark palette for Material components (switches, sliders, dialogs, spinners,
@@ -122,7 +123,7 @@ fun SpotuiTheme(
 ) {
     val energy by app.myspoti.power.EnergySettings.state.collectAsStateWithLifecycle()
     val starryOn by com.music.spotui.data.preferences.StarryNightPref.enabled.collectAsStateWithLifecycle()
-    val look = LookPref.look
+    val look = ThemeParts.look(ThemePart.COLORS)
     LaunchedEffect(starryOn) { notifyStarryNightChanged() }
     val policy = energy.policy
     LaunchedEffect(policy.videoMaxHeight, policy.allowBackgroundLookups) {
