@@ -84,6 +84,19 @@ class LookAccentTest {
         assertEquals(CupertinoAccent, lookAccentOrNull(Look.CUPERTINO))
     }
 
+    @Test fun `Revera follows the cover until an accent is chosen`() {
+        val cover = Color(0xFF509BF5)
+        assertTrue(lookFollowsCover(Look.REVERA))
+        assertTrue(SupportReminder.honoursChosenAccent(Look.REVERA))
+        dynamicCoverAccent = null
+        assertEquals(ReveraAccent, lookAccentOrNull(Look.REVERA))
+        dynamicCoverAccent = cover
+        assertEquals(cover, lookAccentOrNull(Look.REVERA))
+        SupportReminder.setAccent(app, Look.REVERA, Accent.GREEN)
+        assertEquals(Accent.GREEN.color, lookAccentOrNull(Look.REVERA))
+        dynamicCoverAccent = null
+    }
+
     @Test fun `hasLookDefaultAccent is true only for LiquidMusic, Starry Night and Cupertino`() {
         assertTrue(SupportReminder.hasLookDefaultAccent(Look.LIQUID_MUSIC))
         assertTrue(SupportReminder.hasLookDefaultAccent(Look.STARRY_NIGHT))

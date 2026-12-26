@@ -41,6 +41,27 @@ class LookMigrationTest {
         if (p.getBoolean("page_style_override", false)) PageStyle.of(p.getString("page_style", null))
         else PageStyle.forLook(look())
 
+    @Test fun `retired looks migrate to a supported look without clearing unrelated settings`() {
+        val replacements = mapOf(
+            Look.CLASSIC to Look.IMMERSIVE,
+            Look.GLASSIFY to Look.IMMERSIVE,
+            Look.STARRY_NIGHT to Look.IMMERSIVE,
+            Look.LIQUID_MUSIC to Look.CUPERTINO,
+        )
+        for ((old, replacement) in replacements) {
+            p.edit().clear().putBoolean(LookMigration.FLAG, true)
+                .putBoolean(LookMigration.FLAG_STARRY, true)
+                .putString("look", old.name).putString("unrelated", "keep").commit()
+            LookMigration.runCurrent(p)
+            assertEquals(replacement, look())
+            assertEquals("keep", p.getString("unrelated", null))
+            assertEquals(old == Look.STARRY_NIGHT, p.getBoolean("starry_night_enabled", false))
+            LookMigration.runCurrent(p)
+            assertEquals(replacement, look())
+        }
+        assertEquals(Look.entries.toSet() - replacements.keys, Look.selectable.toSet())
+    }
+
     @Test fun `fresh install is untouched`() {
         LookMigration.run(p)
         assertNull(p.getString("look", null))
@@ -134,6 +155,14 @@ class LookMigrationTest {
         assertEquals("squared", Look.SQUARED.key)
         assertEquals("Squared", Look.SQUARED.label)
         assertEquals(PageStyle.ORPHEON_GLASS, PageStyle.forLook(Look.SQUARED))
+    }
+
+    @Test fun `Revera is an immersive look with its own key`() {
+        assertEquals(Look.REVERA, Look.fromKey("revera"))
+        assertEquals(Look.REVERA, Look.fromKey("REVERA"))
+        assertTrue(Look.REVERA.isImmersive())
+        assertEquals("revera", Look.REVERA.key)
+        assertEquals(PageStyle.ORPHEON_GLASS, PageStyle.forLook(Look.REVERA))
     }
 
     @Test fun `Squared's label and detail never name Apple or Liquid Glass`() {

@@ -23,7 +23,7 @@ object LocalPlayPlan {
         isDownloaded: (String) -> Boolean,
     ): List<String>? {
         if (!isDownloaded(picked)) return null
-        val ids = ordered.filter { it.isNotBlank() }.distinct()
+        val ids = ordered.filter { it.isNotBlank() }
         val downloaded = ids.filter(isDownloaded)
         if (downloaded.isEmpty()) return null
         if (offline || dataSaver) return downloaded

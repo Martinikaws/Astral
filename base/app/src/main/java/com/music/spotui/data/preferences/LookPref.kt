@@ -1,7 +1,7 @@
 package com.music.spotui.data.preferences
 
 /*
- * The app's unified look (Astral Basic, Astral Interactive, Spotifusion 1:1, Glassify, LiquidMusic, Starry Night),
+ * The app's unified look (Astral Basic, Astral Interactive, Spotifusion 1:1, Glassify, LiquidMusic, Starry Night, Cupertino, Squared, Revera),
  * picked during onboarding or changed live in Settings → Look.
  */
 
@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The eight unified app looks. [CLASSIC] is the default fallback. */
+/** The nine unified app looks. [CLASSIC] is the default fallback. */
 enum class Look(
     val key: String,
     val label: String,
@@ -56,13 +56,27 @@ enum class Look(
         key = "squared",
         label = "Squared",
         detail = "Edge-to-edge artwork, a floating glass tab bar and an expanding player with word-by-word lyrics.",
+    ),
+    REVERA(
+        key = "revera",
+        label = "Revera",
+        detail = "Black pages, a cover you swipe between songs, the sung line under it & lyrics full screen.",
     );
 
-    /** True for floating interactive shells ([IMMERSIVE], [GLASSIFY], [LIQUID_MUSIC], [STARRY_NIGHT], [CUPERTINO], [SQUARED]). */
+    /** True for floating interactive shells ([IMMERSIVE], [GLASSIFY], [LIQUID_MUSIC], [STARRY_NIGHT], [CUPERTINO], [SQUARED], [REVERA]). */
     fun isImmersive(): Boolean =
-        this == IMMERSIVE || this == GLASSIFY || this == LIQUID_MUSIC || this == STARRY_NIGHT || this == CUPERTINO || this == SQUARED
+        this == IMMERSIVE || this == GLASSIFY || this == LIQUID_MUSIC || this == STARRY_NIGHT || this == CUPERTINO || this == SQUARED ||
+            this == REVERA
 
     companion object {
+        val selectable: List<Look> = listOf(IMMERSIVE, SPOTIFUSION, CUPERTINO, SQUARED, REVERA)
+
+        fun active(look: Look): Look = when (look) {
+            CLASSIC, STARRY_NIGHT, GLASSIFY -> IMMERSIVE
+            LIQUID_MUSIC -> CUPERTINO
+            else -> look
+        }
+
         fun fromKey(key: String?): Look {
             if (key.isNullOrBlank()) return CLASSIC
             val norm = key.trim().lowercase()
@@ -75,6 +89,7 @@ enum class Look(
                 "starry_night", "starrynight" -> STARRY_NIGHT
                 "cupertino", "apple_music_style" -> CUPERTINO
                 "squared" -> SQUARED
+                "revera" -> REVERA
                 else -> entries.firstOrNull {
                     it.name.equals(norm, ignoreCase = true) || it.key.equals(norm, ignoreCase = true)
                 } ?: CLASSIC
@@ -114,6 +129,21 @@ internal object LookMigration {
         val existing = isExistingInstall(p)
         runV2(p)
         runStarryLook(p, existing)
+    }
+
+    /** Normalize retired profiles after completing the historical migrations. */
+    fun runCurrent(p: SharedPreferences) {
+        run(p)
+        val saved = p.getString(LOOK, null)
+        val previous = Look.fromKey(saved)
+        val active = Look.active(previous)
+        if ((saved != null || p.getBoolean(LOOK_CHOSEN, false)) && previous != active) {
+            val edit = p.edit().putString(LOOK, active.name)
+                .remove(PAGE_STYLE).putBoolean(PAGE_STYLE_OVERRIDE, false)
+                .putString(THEME_MODE, if (active == Look.CUPERTINO) "LIQUID_MUSIC" else "STARRY_NIGHT")
+            if (previous == Look.STARRY_NIGHT) edit.putBoolean(STARRY_ENABLED, true)
+            edit.apply()
+        }
     }
 
     /**
@@ -173,7 +203,7 @@ internal object LookMigration {
         // enable state lives in StarryNightPref.
         val mode = when (newLook) {
             Look.GLASSIFY -> "GLASSIFY"
-            Look.LIQUID_MUSIC, Look.CUPERTINO, Look.SQUARED -> "LIQUID_MUSIC"
+            Look.LIQUID_MUSIC, Look.CUPERTINO, Look.SQUARED, Look.REVERA -> "LIQUID_MUSIC"
             else -> "STARRY_NIGHT"
         }
         if (theme != null && theme != mode) e.putString(THEME_MODE, mode)
@@ -189,11 +219,12 @@ object LookPref {
 
     /** The chosen look, as Compose state: everything reading it redraws when it changes. */
     var look by mutableStateOf(
-        prefs(com.music.spotui.di.Graph.app).also { LookMigration.run(it) }.getString(KEY, null).let(Look::fromKey),
+        prefs(com.music.spotui.di.Graph.app).also { LookMigration.runCurrent(it) }.getString(KEY, null).let(Look::fromKey).let(Look::active),
     )
         private set
 
-    fun set(c: Context, value: Look) {
+    fun set(c: Context, requested: Look) {
+        val value = Look.active(requested)
         look = value
         prefs(c).edit().putString(KEY, value.name).apply()
         PageStylePref.clearOverride(c)

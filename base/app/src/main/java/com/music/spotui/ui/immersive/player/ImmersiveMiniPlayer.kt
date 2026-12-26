@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,11 +56,13 @@ import app.myspoti.engine.R
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
+import com.music.spotui.data.preferences.Look
 import com.music.spotui.di.Haptics
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.components.titleMarquee
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.immersive.shell.immersiveGlassSurface
+import com.music.spotui.ui.look.LocalLook
 import com.music.spotui.ui.navigation.PlayerSheet
 import com.music.spotui.ui.viewmodel.PlayerViewModel
 import kotlin.math.abs
@@ -94,6 +97,8 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
     val buffering = SongPlayer.isBuffering
     val shape = Immersive.MiniPlayerShape
     val capsuleSource = remember { MutableInteractionSource() }
+    // Preserve the dock and artwork geometry while giving both scaled credit lines more room.
+    val verticalInset = if (LocalLook.current == Look.CUPERTINO && LocalDensity.current.fontScale > 1.15f) 2.dp else 8.dp
 
     Row(
         modifier = modifier
@@ -105,7 +110,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
             .immersiveGlassSurface(shape, interactionSource = capsuleSource)
             .clip(shape)
             .clickable(interactionSource = capsuleSource, indication = null) { PlayerSheet.show() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = verticalInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(ART_CORNER)).background(Color.Black.copy(alpha = 0.18f))) {
@@ -157,7 +162,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
                 // Play and pause swap as in the full player.
                 com.music.spotui.ui.components.GlyphSwap(playing) { on ->
                     Icon(
-                        imageVector = if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        painter = com.music.spotui.ui.look.themeIcon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow),
                         contentDescription = stringResource(if (on) R.string.immersive_player_pause else R.string.immersive_player_play),
                         tint = Immersive.Text,
                         modifier = Modifier.size(GLYPH_SIZE),
@@ -174,7 +179,7 @@ fun ImmersiveMiniPlayer(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.SkipNext,
+                painter = com.music.spotui.ui.look.themeIcon(Icons.Rounded.SkipNext),
                 contentDescription = stringResource(R.string.immersive_player_next),
                 tint = Immersive.Text,
                 modifier = Modifier.size(GLYPH_SIZE),

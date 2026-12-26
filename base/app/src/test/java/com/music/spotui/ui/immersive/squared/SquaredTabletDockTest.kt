@@ -76,6 +76,19 @@ class SquaredTabletDockTest {
         assertClearanceMatchesDock(dock)
     }
 
+    @Test
+    @Config(qualifiers = "w1440dp-h900dp-land-xhdpi")
+    fun wideDockStaysInsidePlaylistColumnAndKeepsClearance() {
+        setDockContent()
+        val dock = rule.onNodeWithTag("dock").getUnclippedBoundsInRoot()
+        val tabs = rule.onNodeWithTag("tabs").getUnclippedBoundsInRoot()
+        val player = rule.onNodeWithTag("player").getUnclippedBoundsInRoot()
+        val inset = (dock.right - dock.left - SquaredTabletContentMaxWidth) / 2 + 16.dp
+        assertEquals(inset.value, (tabs.left - dock.left).value, 1f)
+        assertEquals(inset.value, (dock.right - player.right).value, 1f)
+        assertClearanceMatchesDock(dock)
+    }
+
     private fun verifySplitDock(direction: LayoutDirection = LayoutDirection.Ltr) {
         val startInset = if (direction == LayoutDirection.Rtl) 24.dp else 0.dp
         setDockContent(direction = direction, navigationPadding = PaddingValues(start = startInset, bottom = 24.dp))

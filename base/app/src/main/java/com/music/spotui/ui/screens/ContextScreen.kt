@@ -102,6 +102,10 @@ import com.music.spotui.di.CurrentSongState
 import com.music.spotui.di.Graph
 import com.music.spotui.di.Palette
 import com.music.spotui.di.SongPlayer
+import com.music.spotui.di.LocalQueueOrder
+import com.music.spotui.di.PlaylistView
+import com.music.spotui.extensions.AudioRoute
+import com.music.spotui.extensions.ExtensionAudio
 import com.music.spotui.ui.components.Loader
 import com.music.spotui.ui.navigation.artistRoute
 import app.myspoti.engine.R
@@ -344,9 +348,12 @@ class ContextViewModel(
                     val p = r.data
                     // Its first songs are made ready, so a tap plays at once (an audio-source extension).
                     if (warmedFor != p.uri) { warmedFor = p.uri; viewModelScope.launch { runCatching { com.music.spotui.extensions.ExtensionAudio.warm(p.tracks) } } }
-                    if (type == "playlist" && p.complete) com.music.spotui.data.api.PagePrefetch.refreshed(id, p)
                     // Picked while it was still loading: the queue the extensions play gets the rest.
-                    if (p.complete) viewModelScope.launch { runCatching { com.music.spotui.extensions.ExtensionAudio.listGrew(p.uri, playedSort.apply(p.tracks)) } }
+                    if (p.complete) pendingGrowth?.let { (request, view) ->
+                        if (request.ownsQueue()) viewModelScope.launch {
+                            runCatching { ExtensionAudio.listGrew(p.uri, view.rebuild(p.tracks), request) }
+                        }
+                    }
                     // Check saved state on the first page and again once complete.
                     if ((savedChecked == 0 && p.tracks.isNotEmpty()) || (p.complete && savedChecked < 2)) {
                         savedChecked = if (p.complete) 2 else 1
@@ -481,9 +488,11 @@ class ContextViewModel(
                 // The songs kept for this playlist (same count, so reused as they were) are read again,
                 // and its copies on storage take the new order.
                 Api.invalidatePlaylist(id)
-                val now = (_page.value as? Response.Success)?.data?.takeIf { it.uri == current.uri } ?: return@withContext
-                com.music.spotui.data.api.PagePrefetch.refreshed(id, now)
-                com.music.spotui.data.offline.OfflineCollections.sync(now)
+                val now = (_page.value as? Response.Success)?.data?.takeIf { it.uri == current.uri && it.tracks === tracks } ?: return@withContext
+                val prefetch = com.music.spotui.data.api.PagePrefetch
+                prefetch.refreshed(id, current, now)
+                val offline = com.music.spotui.data.offline.OfflineCollections
+                if (prefetch.matchesBeforeEdit(offline.offlinePage(now.uri), current)) offline.sync(now)
             } else if (_page.value === updated) {
                 _page.value = Response.Success(current)
                 recent[k] = Response.Success(current)
@@ -516,38 +525,40 @@ class ContextViewModel(
         }
     }
 
-    /** The order the list was last played in from this page, for the songs that load after the pick. */
-    private var playedSort = TrackOrder()
+    /** A later page may complete only the specific partial play which requested it. */
+    private var pendingGrowth: Pair<AudioRoute.Request, PlaylistView>? = null
 
-    fun play(p: ContextPageModel, song: SongsModel, sort: TrackOrder = TrackOrder()) {
+    internal fun play(p: ContextPageModel, view: PlaylistView, at: Int) {
+        val sorted = view.rows
+        val song = sorted.getOrNull(at) ?: return
         com.music.spotui.di.NativeAudio.tapped()
-        playedSort = sort
-        // A mixed playlist (Mix on, Soloist playing): its own Connect context, in the playlist's order, so Soloist mixes it.
-        // AppShuffle is skipped on purpose: Spotify's Mix keeps the playlist order. Local files fall through to the checks below.
+        val request = SongPlayer.beginPlayRequest(view.identity)
+        val shuffleIntent = com.music.spotui.di.AppShuffle.captureStart(p.uri)
+        pendingGrowth = null
+        // Soloist can mix the saved neighbours only in the original view. A sorted view
+        // still goes to the selected device, with its explicit page and occurrence.
         if (p.type == "playlist" && !with(com.music.spotui.data.local.LocalFileMatch) { song.isUnmatchedLocal || song.isDeviceFile } && com.music.spotui.automix.SpotifyMixChoice.asContext(p.uri)) {
-            state.updateQueue(p.tracks)
-            SongPlayer.registerContextName(p.uri, p.name)
-            SongPlayer.playSong(song.url, contextUri = p.uri, order = null, askExtensions = false)
-            state.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
+            playOnSpotify(p, view, at, request, shuffleIntent, mix = view.asContext)
             return
         }
         // Local files of the playlist (Spotify holds their tags only): one found on this device
         // plays from there, with the other such files of the list; one not found cannot play,
         // the next song that can does.
-        // Sorted once, and only when a local file or a downloaded song needs it.
-        val sorted by lazy(LazyThreadSafetyMode.NONE) { sort.apply(p.tracks) }
         with(com.music.spotui.data.local.LocalFileMatch) {
             if (song.isUnmatchedLocal) {
-                val after = sorted.drop(sorted.indexOfFirst { it.id == song.id && it.rowUid == song.rowUid } + 1)
-                val next = (after + sorted).firstOrNull { !it.isUnmatchedLocal } ?: return
-                return play(p, next, sort)
+                val next = (at + 1..sorted.lastIndex).firstOrNull { !sorted[it].isUnmatchedLocal } ?: return
+                return play(p, view, next)
             }
             if (song.isDeviceFile) {
                 viewModelScope.launch {
                     val files = com.music.spotui.data.local.LocalMusic.tracks(Graph.app).associateBy { key(it) }
-                    val list = sorted.mapNotNull { files[it.url] }
-                    val at = list.indexOfFirst { key(it) == song.url }.coerceAtLeast(0)
-                    if (list.isNotEmpty()) com.music.spotui.di.LocalPlayer.play(list, at, shuffle = state.shuffle.value, context = p.name, contextUri = p.uri)
+                    if (!request()) return@launch
+                    val rows = sorted.filter { it.url in files }
+                    val at = LocalQueueOrder.occurrence(rows, song)
+                    if (at >= 0) request.startLocal {
+                        com.music.spotui.di.LocalPlayer.play(rows.map { files.getValue(it.url).copy() }, at,
+                            shuffle = state.shuffle.value, context = p.name, contextUri = p.uri)
+                    }
                 }
                 return
             }
@@ -564,35 +575,41 @@ class ContextViewModel(
             offline = !store.isOnline(app), dataSaver = com.music.spotui.data.DataSaver.active, isDownloaded = store::isDownloaded,
         )
         if (ids != null) {
-            val local = ids.mapNotNull { store.tracks[it] }
-            val at = local.indexOfFirst { it.trackId == song.spotifyTrackId }.coerceAtLeast(0)
-            if (limited && local.size < p.tracks.size)
-                android.widget.Toast.makeText(app, app.getString(R.string.offline_only_downloaded, local.size, p.tracks.size), android.widget.Toast.LENGTH_SHORT).show()
-            com.music.spotui.di.LocalPlayer.play(local.map(store::toLocalTrack), at, shuffle = state.shuffle.value, context = p.name, contextUri = p.uri)
+            val downloads = ids.toSet().mapNotNull { id -> store.tracks[id]?.let { id to it } }.toMap()
+            val rows = sorted.filter { it.spotifyTrackId in downloads }
+            val at = LocalQueueOrder.occurrence(rows, song)
+            if (at < 0) return
+            val local = rows.map { downloads.getValue(it.spotifyTrackId) }
+            if (limited && local.size < sorted.size)
+                android.widget.Toast.makeText(app, app.getString(R.string.offline_only_downloaded, local.size, sorted.size), android.widget.Toast.LENGTH_SHORT).show()
+            request.startLocal {
+                com.music.spotui.di.LocalPlayer.play(local.map(store::toLocalTrack), at, shuffle = state.shuffle.value, context = p.name, contextUri = p.uri)
+            }
             return
         }
         // An extension that gives songs' audio (audio-source): the list plays in the local
         // player from there, like downloads; it has nothing for the picked song, Spotify plays.
         if (!limited && com.music.spotui.extensions.Extensions.hasAudioSource()) {
             val shuffle = state.shuffle.value
-            SongPlayer.playThroughExtensions(song.spotifyTrackId, song, p.name, { playOnSpotify(p, song, sort) }) { isLatest, _ ->
-                com.music.spotui.extensions.ExtensionAudio.playList(sort.apply(p.tracks), song, p.name, shuffle, p.uri, isLatest).also { played ->
+            if (!p.complete) pendingGrowth = request to view
+            SongPlayer.playThroughExtensions(song.spotifyTrackId, song, p.name, { playOnSpotify(p, view, at, it, shuffleIntent) }, request) { isLatest, _ ->
+                fun completed() = (_page.value as? Response.Success)?.data
+                    ?.takeIf { it.uri == p.uri && it.complete && !p.complete }?.let { view.rebuild(it.tracks) }
+                val initial = sorted
+                if (!p.complete) request.remaining = { full -> AudioRoute.additions(initial, song, full, shuffle) }
+                ExtensionAudio.playList(initial, song, p.name, shuffle, p.uri, isLatest, completed = ::completed).also {
                     // The list finished loading while the extension was asked for the picked song.
-                    val whole = (_page.value as? Response.Success)?.data?.takeIf { it.uri == p.uri && it.complete && !p.complete }
-                    if (played && whole != null) com.music.spotui.extensions.ExtensionAudio.listGrew(p.uri, sort.apply(whole.tracks))
+                    if (request.ownsQueue()) completed()?.let { ExtensionAudio.listGrew(p.uri, it, request) }
                 }
             }
             return
         }
-        playOnSpotify(p, song, sort)
+        playOnSpotify(p, view, at, request, shuffleIntent)
     }
 
-    /** Moved by every play: one still mapping its list off the main thread when a newer tap came is dropped. */
-    private var playGen = 0
-
-    private fun playOnSpotify(p: ContextPageModel, song: SongsModel, sort: TrackOrder) {
-        val gen = ++playGen
-        state.updateQueue(p.tracks)
+    private fun playOnSpotify(p: ContextPageModel, view: PlaylistView, at: Int, request: AudioRoute.Request,
+        shuffleIntent: com.music.spotui.di.NextShuffle?, mix: Boolean = false) {
+        if (!request()) return
         // B26: keep the list's own name — the player header falls back to it when Spotify's
         // context label comes back blank (it then showed the album's name).
         SongPlayer.registerContextName(p.uri, p.name)
@@ -601,24 +618,25 @@ class ContextViewModel(
         (if (p.tracks.size > BIG_LIST) app.myspoti.host.android.MyspotiRuntime.scope else viewModelScope).launch {
             if (p.type == "liked" || p.type == "liked-artist") {
                 val urls = if (p.tracks.size > BIG_LIST) withContext(Dispatchers.Default) { p.tracks.map { it.url } } else p.tracks.map { it.url }
-                if (gen != playGen) return@launch
+                if (!request()) return@launch
                 SongPlayer.registerLikedSongs(urls)
             }
-            // Sorted by the user: Spotify plays the list in that order, not the playlist's. An
-            // artist's liked songs are a part of Liked Songs: always given, so only they play.
-            val custom = sort.isCustom && p.type != "liked-artist"
-            fun sortedOrder() = sort.apply(p.tracks).let { sorted -> sorted to sorted.filter { it.spotifyTrackId.isNotBlank() }.map { "spotify:track:${it.spotifyTrackId}" } }
-            val (sorted, order) = if (custom) null to null else (if (p.tracks.size > BIG_LIST) withContext(Dispatchers.Default) { sortedOrder() } else sortedOrder())
-            if (gen != playGen) return@launch
-            // Myspoti's shuffle (an option): with shuffle on, every song of the list once, in an order of its own.
-            if (com.music.spotui.di.AppShuffle.play(p, song, order)) {
-                state.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
-                return@launch
+            // Spotify gets one page. Give an in-flight load a chance to finish before sending
+            // an explicit order, especially if the pick currently ends a partial page.
+            val custom = !mix && shuffleIntent != null
+            val whole = if (!p.complete && (!view.asContext || custom)) kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                wholeList(page)
+            } else null
+            if (!request()) return@launch
+            val start = if (whole != null || view.rows.size > BIG_LIST) withContext(Dispatchers.Default) {
+                whole?.let { view.completed(it, at) } ?: view.start(at)
+            } else view.start(at)
+            // Adopt the generation of the real dispatch, after any asynchronous sorting.
+            request.fallback {
+                val pick = if (mix) start else com.music.spotui.di.AppShuffle.prepare(start, shuffleIntent)
+                SongPlayer.playSong(pick.song.url, contextUri = p.uri, order = pick.order, songs = pick.rows,
+                    askExtensions = false, playlist = pick)
             }
-            if (sorted != null) state.updateQueue(sorted)
-            // The audio-source extensions were asked already (or the phone is offline): Spotify plays.
-            SongPlayer.playSong(song.url, contextUri = p.uri, order = order, askExtensions = false)
-            state.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
         }
     }
 
@@ -824,6 +842,8 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
         }
     }
     val rows = shown.first
+    val view = remember(p, rows, sort, find) { playlistView(p, rows, sort, find) }
+    val sameOrder = if (p.type == "playlist") view.canResume(np.contextUri, SongPlayer.playlistIdentity) else isThisContext
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val drag = rememberPlaylistDrag(listState)
@@ -1090,17 +1110,17 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                                         {
                                             if (isThisContext) SmartShuffle.toggleForPlayer(context)
                                             else {
-                                                SmartShuffle.on.value = if (smart) null else p.uri
+                                                if (smart) SmartShuffle.on.value = null else SmartShuffle.enable(p.uri)
                                                 if (!smart) android.widget.Toast.makeText(context, R.string.smart_shuffle_on, android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     } else null,
                                     onClick = {
-                                        if (isThisContext) SmartShuffle.tap(p.uri, shuffle, playerVm::updateShuffleState)
+                                        if (isThisContext) SmartShuffle.tap(p.uri, com.music.spotui.di.AppShuffle.controlOn(shuffle), playerVm::updateShuffleState)
                                         else if (p.tracks.isNotEmpty()) {
                                             if (smart) SmartShuffle.on.value = null
-                                            playerVm.updateShuffleState(true)
-                                            vm.play(p, p.tracks.random(), sort)
+                                            if (!com.music.spotui.di.AppShuffle.chooseForStart(p.uri)) playerVm.updateShuffleForExplicitStart(true)
+                                            if (rows.isNotEmpty()) vm.play(p, view, rows.indices.random())
                                         }
                                     },
                                 )
@@ -1125,18 +1145,18 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                                 .size(56.dp)
                                 .pressable(pressedScale = 0.92f) {
                                     when {
-                                        isThisContext && playing -> SongPlayer.pause()
-                                        isThisContext -> SongPlayer.play()
+                                        sameOrder && playing -> SongPlayer.pause()
+                                        sameOrder -> SongPlayer.play()
                                         p.tracks.isNotEmpty() && SmartShuffle.on.value == p.uri -> vm.playSmart(p, null)
-                                        p.tracks.isNotEmpty() -> vm.play(p, if (shuffle) p.tracks.random() else sort.apply(p.tracks).first(), sort)
+                                        rows.isNotEmpty() -> vm.play(p, view, if (com.music.spotui.di.AppShuffle.forStart(p.uri, shuffle)) rows.indices.random() else 0)
                                     }
                                 }
                                 .clip(CircleShape)
                                 .background(SpotifyGreen),
                         ) {
                             com.music.spotui.ui.components.PlayPauseIcon(
-                                playing = isThisContext && playing,
-                                contentDescription = if (isThisContext && playing) stringResource(R.string.content_description_pause_button) else stringResource(R.string.content_description_play_button),
+                                playing = sameOrder && playing,
+                                contentDescription = if (sameOrder && playing) stringResource(R.string.content_description_pause_button) else stringResource(R.string.content_description_play_button),
                                 tint = if (SpotifyGreen.luminance() > 0.45f || com.music.spotui.ui.look.isSpotifusionLook()) Color.Black else Color.White,
                                 modifier = Modifier.size(24.dp),
                             )
@@ -1212,7 +1232,7 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
         }
         // While a song is moved: the rows in the order under the finger.
         val (listed, keys) = drag.order?.takeIf { reordering }?.let { o -> o to o.map(PlaylistReorder::key) } ?: shown
-        itemsIndexed(listed, key = { i, _ -> keys[i] }) { _, song ->
+        itemsIndexed(listed, key = { i, _ -> keys[i] }) { index, song ->
             com.music.spotui.ui.components.SwipeToQueue(song, if (reordering) movableRow(drag, song, tone(0xFF2A2A2A)) else animatedRow()) { TrackRow(
                 song = song,
                 showCover = p.type != "album",
@@ -1220,7 +1240,7 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                 saved = com.music.spotui.di.trackSaved(song.spotifyTrackId, saved),
                 offline = com.music.spotui.data.offline.OfflineStore.statusOf(song.spotifyTrackId),
                 addedBy = vm.adders.value.let { a -> a["row:" + song.rowUid] ?: a["song:" + song.spotifyTrackId] },
-                onClick = { dismissKeyboard(); if (SmartShuffle.on.value == p.uri) vm.playSmart(p, song) else vm.play(p, song, sort) },
+                onClick = { dismissKeyboard(); if (SmartShuffle.on.value == p.uri) vm.playSmart(p, song) else vm.play(p, view, if (listed === rows) index else LocalQueueOrder.occurrence(rows, song)) },
                 onMore = { menuSong = song },
                 onSaved = { savedInSong = song },
                 handle = if (reordering) drag.handle(song.rowUid) else null,
@@ -1653,11 +1673,17 @@ object SmartShuffle {
 
     fun tap(contextUri: String, shuffle: Boolean, setShuffle: (Boolean) -> Unit) {
         val smart = on.value == contextUri
+        val next = com.music.spotui.di.ShuffleOrder.ordinaryAfterTap(shuffle, smart)
         if (smart) {
             playerRequest?.cancel()
             on.value = null
-        }
-        setShuffle(com.music.spotui.di.ShuffleOrder.ordinaryAfterTap(shuffle, smart))
+            com.music.spotui.di.AppShuffle.withoutDeferral { setShuffle(next) }
+        } else setShuffle(next)
+    }
+
+    internal fun enable(uri: String) {
+        com.music.spotui.di.AppShuffle.smartEntered()
+        on.value = uri
     }
 
     fun toggleForPlayer(context: android.content.Context) {
@@ -1668,7 +1694,7 @@ object SmartShuffle {
             return
         }
         playerRequest?.cancel()
-        on.value = uri
+        enable(uri)
         val currentUri = SongPlayer.nowPlaying.value.uri
         android.widget.Toast.makeText(context, R.string.smart_shuffle_on, android.widget.Toast.LENGTH_SHORT).show()
         playerRequest = MyspotiRuntime.scope.launch {
@@ -1845,6 +1871,13 @@ data class TrackOrder(val sort: TrackSort = TrackSort.CUSTOM, val reversed: Bool
         }
     }
 }
+
+internal fun playlistView(page: ContextPageModel, rows: List<SongsModel>, order: TrackOrder, query: String) =
+    PlaylistView(page, rows, order.sort.name, order.reversed, query) { all ->
+        order.apply(if (query.isBlank()) all else all.filter {
+            com.music.spotui.ui.components.matchesFind(query, it.title, it.singer, it.album)
+        })
+    }
 
 /** Spotify's sort menu: picking the sort already chosen flips its direction (the arrow shows it). */
 @Composable

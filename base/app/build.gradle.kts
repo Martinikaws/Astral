@@ -16,6 +16,13 @@ val keystoreProperties = Properties().apply {
 // -PautomixLab: a test app with its own data, installed alongside every regular/dev build.
 val automixLab = findProperty("automixLab") != null
 
+// Experimental, explicitly configured debug build only. The default does not resolve Google Identity.
+val officialYouTube = providers.gradleProperty("astralOfficialYouTube").orNull == "true"
+val officialYouTubePackage = providers.gradleProperty("astralOfficialYouTubeRegisteredPackage").orNull.orEmpty()
+require(!officialYouTube || Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(officialYouTubePackage)) {
+    "An official YouTube test build requires its registered Android package."
+}
+
 
 /** The ABIs a release has an APK for, and how they are named in it (UpdateChecker reads the same names). */
 val RELEASE_ABIS = listOf("arm64-v8a", "armeabi-v7a")
@@ -66,6 +73,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    sourceSets {
+        if (officialYouTube) {
+            getByName("debug").kotlin.srcDir("src/officialYouTube/java")
+            getByName("debug").res.srcDir("src/officialYouTube/res")
+            getByName("release").kotlin.srcDir("src/noOfficialYouTube/java")
+        } else {
+            getByName("main").kotlin.srcDir("src/noOfficialYouTube/java")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -101,6 +118,7 @@ android {
 
     buildTypes {
         debug {
+            if (officialYouTube) buildConfigField("String", "OFFICIAL_YOUTUBE_REGISTERED_PACKAGE", "\"$officialYouTubePackage\"")
             // Installs next to the release apps (own data, own sign-in).
             if (!automixLab) applicationIdSuffix = ".dev"
             manifestPlaceholders["appLabel"] = if (automixLab) "Astral Mix Lab" else "Astral dev"
@@ -182,6 +200,7 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    if (officialYouTube) add("debugImplementation", "com.google.android.gms:play-services-auth:22.0.0")
     implementation(project(":host-android"))
     // YouTube Music as the account provider (listen sync, library read, metadata on the user's session).
     implementation(project(":api-ytmusic"))

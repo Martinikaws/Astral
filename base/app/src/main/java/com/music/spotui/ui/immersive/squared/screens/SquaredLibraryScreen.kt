@@ -162,23 +162,28 @@ fun SquaredLibraryScreen(
     /** The shelves that hold songs: Liked Songs, the phone's files and downloads (the Songs chip). */
     songs: List<CatalogPlaylist> = emptyList(),
     listeningEvents: List<com.music.spotui.ui.immersive.squared.model.ListeningEvent>? = null,
+    sourceControls: @Composable () -> Unit = {},
     backdrop: Backdrop,
 ) {
     when (state) {
         SquaredUiState.LoggedOut,
         SquaredUiState.Connecting,
         SquaredUiState.Loading,
-        -> Centered { CircularProgressIndicator(color = Ink, strokeWidth = 2.dp) }
+        -> LibraryStatus(contentPadding, sourceControls) {
+            Centered { CircularProgressIndicator(color = Ink, strokeWidth = 2.dp) }
+        }
 
-        is SquaredUiState.Failed -> Centered {
-            Text(
-                state.message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkDim,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 40.dp),
-            )
-            GlassAction(stringResource(R.string.squared_retry), backdrop, onRetry)
+        is SquaredUiState.Failed -> LibraryStatus(contentPadding, sourceControls) {
+            Centered {
+                Text(
+                    state.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkDim,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 40.dp),
+                )
+                GlassAction(stringResource(R.string.squared_retry), backdrop, onRetry)
+            }
         }
 
         is SquaredUiState.Ready -> {
@@ -313,6 +318,7 @@ fun SquaredLibraryScreen(
                     )
                 }
                 val heading: @Composable () -> Unit = {
+                    Column {
                     Header(
                         count = playlists.size,
                         layout = layout,
@@ -331,6 +337,8 @@ fun SquaredLibraryScreen(
                         onCreatePlaylist = onCreatePlaylist,
                         onOpenRecap = if (listeningEvents != null) ({ recapOpen = true }) else null,
                     )
+                    sourceControls()
+                    }
                 }
                 if (!sideways) heading()
 
@@ -685,6 +693,7 @@ private fun GridTile(
             Text(
                 playlist.name,
                 style = MaterialTheme.typography.titleMedium,
+                color = Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -724,6 +733,7 @@ private fun ListRow(
         Text(
             playlist.name,
             style = MaterialTheme.typography.titleMedium,
+            color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -755,6 +765,18 @@ private fun GlassAction(label: String, backdrop: Backdrop, onClick: () -> Unit) 
         contentPadding = 26.dp,
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Ink)
+    }
+}
+
+@Composable
+private fun LibraryStatus(
+    padding: PaddingValues,
+    sourceControls: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        sourceControls()
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 

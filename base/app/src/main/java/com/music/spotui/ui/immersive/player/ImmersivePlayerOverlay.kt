@@ -192,7 +192,11 @@ fun ImmersivePlayerOverlay(navController: NavController) {
                     ImmersivePodcastPlayer(navController, onBackdropNeeded = onBackdropNeeded)
                 } else {
                     val bridge = rememberImmersivePlayer(navController)
-                    ImmersivePlayer(bridge.state, bridge.actions, navController = navController, onBackdropNeeded = onBackdropNeeded)
+                    if (com.music.spotui.ui.look.LocalLook.current == com.music.spotui.data.preferences.Look.REVERA) {
+                        com.music.spotui.ui.immersive.revera.ReveraPlayer(bridge.state, bridge.actions, navController = navController, onBackdropNeeded = onBackdropNeeded)
+                    } else {
+                        ImmersivePlayer(bridge.state, bridge.actions, navController = navController, onBackdropNeeded = onBackdropNeeded)
+                    }
                 }
             }
         }

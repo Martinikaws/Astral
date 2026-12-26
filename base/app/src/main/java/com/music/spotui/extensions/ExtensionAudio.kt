@@ -258,9 +258,9 @@ object ExtensionAudio {
      * song was asked for meanwhile, nothing plays (see SongPlayer.playThroughExtensions).
      * [startMs]: where in the picked song it starts (a resume).
      */
-    suspend fun playList(
+    internal suspend fun playList(
         songs: List<SongsModel>, picked: SongsModel, context: String, shuffle: Boolean, contextUri: String = "",
-        isLatest: () -> Boolean = { true }, startMs: Long = 0L,
+        isLatest: AudioRoute.Request, startMs: Long = 0L, completed: () -> List<SongsModel>? = { null },
     ): Boolean {
         if (picked.spotifyTrackId.isBlank() || !Extensions.hasAudioSource()) return false
         // Another Spotify Connect device plays: the song goes there, played by Spotify.
@@ -294,8 +294,15 @@ object ExtensionAudio {
                     awaited.add(picked.spotifyTrackId)
                     late.launch {
                         val s = try { runCatching { ask.await() }.getOrNull() } finally { awaited.remove(picked.spotifyTrackId) } ?: return@launch
-                        keep(picked.spotifyTrackId, s)
-                        withContext(Dispatchers.Main) { com.music.spotui.di.SongPlayer.extensionAnsweredLate(picked.spotifyTrackId) }
+                        val whole = completed()
+                        withContext(Dispatchers.Main) {
+                            if (!isLatest.canTakeOver()) return@withContext
+                            if (whole != null) isLatest.remaining = null
+                            com.music.spotui.di.SongPlayer.extensionAnsweredLate(whole ?: songs, picked, contextUri, isLatest) {
+                                keep(picked.spotifyTrackId, s)
+                            }
+                            if (whole == null && isLatest.ownsQueue()) completed()?.let { listGrew(contextUri, it, isLatest) }
+                        }
                     }
                 } else app.myspoti.host.android.Logbook.log("audio: no extension had ${picked.title}: Spotify plays it")
                 return false
@@ -321,19 +328,23 @@ object ExtensionAudio {
         val tracks = withContext(Dispatchers.Default) { list.map(::localTrack) }
         return withContext(Dispatchers.Main) {
             isLatest().also {
-                if (it) LocalPlayer.play(tracks, at, shuffle = shuffle, context = context, contextUri = contextUri, startMs = startMs, continues = true)
+                if (it) isLatest.startLocal {
+                    LocalPlayer.play(tracks, at, shuffle = shuffle, context = context, contextUri = contextUri, startMs = startMs,
+                        continues = true, pendingPage = isLatest.remaining != null)
+                }
                 else app.myspoti.host.android.Logbook.log("audio: ${picked.title} answered after a newer pick, not played")
             }
         }
     }
 
     /** The rest of the list [uri] came after it was picked: see [LocalPlayer.listGrew]. */
-    suspend fun listGrew(uri: String, songs: List<SongsModel>) {
-        if (!LocalPlayer.active.value || LocalPlayer.contextUri != uri) return
-        val tracks = withContext(Dispatchers.Default) {
-            songs.filter { it.spotifyTrackId.isNotBlank() && it.playable }.distinctBy { it.spotifyTrackId }.map(::localTrack)
+    internal suspend fun listGrew(uri: String, songs: List<SongsModel>, request: AudioRoute.Request) {
+        if (!request.ownsQueue() || !LocalPlayer.active.value || LocalPlayer.contextUri != uri) return
+        val remaining = request.remaining ?: return
+        val tracks = withContext(Dispatchers.Default) { remaining(songs).map(::localTrack) }
+        withContext(Dispatchers.Main) {
+            if (request.claimCompletion()) LocalPlayer.listGrew(uri, tracks)
         }
-        withContext(Dispatchers.Main) { LocalPlayer.listGrew(uri, tracks) }
     }
 
     /** The local player's item for [s]: its file when downloaded, else asked to the extensions when it plays. */
@@ -353,9 +364,9 @@ object ExtensionAudio {
      * or the song, else the song as Spotify describes it ([shown] once known), then [playList].
      * False: Spotify plays.
      */
-    suspend fun route(
+    internal suspend fun route(
         trackId: String, songs: List<SongsModel>?, context: String, shuffle: Boolean, contextUri: String,
-        isLatest: () -> Boolean = { true }, shown: (SongsModel) -> Unit = {}, startMs: Long = 0L,
+        isLatest: AudioRoute.Request, shown: (SongsModel) -> Unit = {}, startMs: Long = 0L,
     ): Boolean {
         val list = AudioRoute.songsFor(trackId, songs) { lookup(trackId) }
             ?: run { app.myspoti.host.android.Logbook.log("audio: $trackId not found on Spotify, the extensions are not asked"); return false }

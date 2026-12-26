@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -18,14 +19,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.myspoti.power.EnergySettings
+import com.music.spotui.data.PlaybackVisibility
+import com.music.spotui.di.Graph
+import com.music.spotui.ui.components.FrameCadence
+import com.music.spotui.ui.look.rememberReduceMotion
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /**
  * The colours the Mix's light is made of: those of what lies under the
  * button (the cover's, in the player; the playlist's, on its page). Empty
  * for Square's own green, violet and teal.
  */
+// Null displays static Mix art without starting the live animation.
+internal val LocalMixPulse = androidx.compose.runtime.staticCompositionLocalOf<(() -> Float)?> {
+    { com.music.spotui.di.LocalPlayer.mixPulse() }
+}
+
 val LocalMixColors = androidx.compose.runtime.compositionLocalOf<List<Color>> { emptyList() }
 
 /**
@@ -42,6 +59,7 @@ fun MixAurora(
     modifier: Modifier = Modifier,
     shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
+    val readPulse = LocalMixPulse.current
     val given = LocalMixColors.current
     val lights = remember(given) { lightsOf(given) }
     val time = remember { mutableFloatStateOf(0f) }
@@ -50,20 +68,35 @@ fun MixAurora(
     // so far times a speed that follows the music, it jumped whenever the
     // music got louder or quieter.
     val turn = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (true) {
-            withFrameNanos { now ->
-                val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f)
-                last = now
-                time.floatValue += dt
-                // Eased towards the music, never stepped: rising over about a
-                // quarter of a second, settling over nearly one.
-                val heard = com.music.spotui.di.LocalPlayer.mixPulse()
-                val was = level.floatValue
-                val pace = if (heard > was) 4f else 1.1f
-                level.floatValue = was + (heard - was) * (1f - kotlin.math.exp(-pace * dt))
-                turn.floatValue = (turn.floatValue + dt * (0.07f + level.floatValue * 0.05f) * 360f) % 360f
+    if (readPulse != null) {
+        val running = Graph.currentSongState.playingState.value && !rememberReduceMotion()
+        val energy by EnergySettings.state.collectAsStateWithLifecycle()
+        val presentation by PlaybackVisibility.state.collectAsStateWithLifecycle()
+        val fps = minOf(if (presentation.hot) 15 else 30, energy.policy.progressFps).coerceAtLeast(1)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        // As in rememberFrameClock, but rebase the elapsed time whenever the clock resumes.
+        LaunchedEffect(readPulse, running, presentation.visible, fps, lifecycle) {
+            if (!running || !presentation.visible) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val cadence = FrameCadence(fps)
+                // A normal tick at the thermal limit takes longer than 50 ms.
+                val maxDt = maxOf(0.05f, 1f / fps)
+                var last = 0L
+                while (isActive) {
+                    val now = withFrameNanos { it }
+                    if (!cadence.shouldTick(now)) continue
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(maxDt)
+                    last = now
+                    time.floatValue += dt
+                    // Eased towards the music, never stepped: rising over about a
+                    // quarter of a second, settling over nearly one.
+                    val heard = readPulse()
+                    val was = level.floatValue
+                    val pace = if (heard > was) 4f else 1.1f
+                    level.floatValue = was + (heard - was) * (1f - kotlin.math.exp(-pace * dt))
+                    turn.floatValue = (turn.floatValue + dt * (0.07f + level.floatValue * 0.05f) * 360f) % 360f
+                    delay(1000L / fps - 4L)
+                }
             }
         }
     }

@@ -266,7 +266,21 @@ fun ImmersiveHomeScreen(navController: NavController) {
         // The greeting, the bell and the profile disc on floating glass; the feed scrolls under it.
         if (cupertino) {
             // The large title is in the list; the bar only brings the small "Home" and the glass in on scroll.
-            com.music.spotui.ui.immersive.shell.ImmersiveTopBar(title, rememberTopBarCollapse(listState))
+            val collapse = rememberTopBarCollapse(listState)
+            val compactTitleOpacity = remember(listState, collapse) {
+                {
+                    val layout = listState.layoutInfo
+                    val largeTitle = layout.visibleItemsInfo.firstOrNull { it.key == "home:title" }
+                    com.music.spotui.ui.immersive.cupertino.cupertinoCompactTitleOpacity(
+                        largeTitleBottomPx = largeTitle?.let { it.offset + it.size },
+                        contentTopPx = layout.viewportStartOffset + layout.beforeContentPadding,
+                        collapse = collapse(),
+                    )
+                }
+            }
+            com.music.spotui.ui.immersive.shell.ImmersiveTopBar(
+                title, collapse, titleOpacity = compactTitleOpacity,
+            )
         } else ImmersiveFloatingHeader(title, collapse = rememberTopBarCollapse(listState, 24.dp)) {
             // Friend activity, out of the tab bar: beside the profile, as Spotify has it.
             com.music.spotui.ui.immersive.shell.ImmersiveBarAction(

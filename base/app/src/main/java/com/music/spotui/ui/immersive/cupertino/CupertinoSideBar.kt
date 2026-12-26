@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -68,7 +67,9 @@ import com.music.spotui.ui.immersive.shell.tabLabel
 import com.music.spotui.ui.navigation.Routes
 
 /** The sidebar's column: the panel, its margin included. */
-val CupertinoSideBarWidth = 264.dp
+internal fun shouldMinimizeImmersiveChrome(requested: Boolean, cupertino: Boolean) = requested && !cupertino
+
+internal fun cupertinoSidebarWidth(windowWidthDp: Int) = (windowWidthDp * 0.27f).coerceIn(180f, 272f).dp
 
 private val PanelMargin = 12.dp
 private val PanelShape = RoundedCornerShape(26.dp)
@@ -93,10 +94,11 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
     }
     val libraryKind = CupertinoNav.libraryKind
     val onLibrary = tabs.selectedTab == Routes.Library.route
+    val sidebarWidth = cupertinoSidebarWidth(com.music.spotui.ui.components.windowSize().widthDp)
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(CupertinoSideBarWidth)
+            .width(sidebarWidth)
             // The same veil the pages draw, so no bare backdrop strip shows beside them.
             .background(com.music.spotui.ui.navigation.pageBackgroundVeil(immersive = true))
             .statusBarsPadding()
@@ -107,7 +109,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(CupertinoSideBarWidth - PanelMargin - 4.dp)
+                .fillMaxWidth().padding(end = 4.dp)
                 .immersiveGlassSurface(PanelShape, liquid = false)
                 .clip(PanelShape)
                 .verticalScroll(rememberScrollState())
@@ -120,7 +122,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
                     label = tabLabel(item),
                     selected = tabs.selectedTab == item.route,
                     onClick = { tabs.onTabClick(item) },
-                ) { tint -> Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
+                ) { tint -> Icon(com.music.spotui.ui.look.themeIcon(item.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
             }
             Spacer(Modifier.height(14.dp))
             // The Library as a section: its page (all kinds) first, then a shortcut per kind.
@@ -133,7 +135,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
                 label = stringResource(R.string.cupertino_recently_added),
                 selected = onLibrary && libraryKind == LibraryChip.ALL,
                 onClick = { CupertinoNav.openLibrary(LibraryChip.ALL, tabs.onTabClick) },
-            ) { tint -> Icon(painterResource(Routes.Library.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
+            ) { tint -> Icon(com.music.spotui.ui.look.themeIcon(Routes.Library.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
             LibraryKinds.forEach { (kind, label, icon) ->
                 SideRow(
                     label = stringResource(label),

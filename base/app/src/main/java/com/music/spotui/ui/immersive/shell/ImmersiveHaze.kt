@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -87,12 +88,13 @@ internal fun Modifier.immersiveFrost(
     state: HazeState,
     tint: Color = Immersive.GlassFill.copy(alpha = 0.55f),
     blur: Float = 24f,
+    shape: Shape = RectangleShape,
 ): Modifier {
     val page = LocalImmersiveFrostPage.current ?: LocalImmersiveBackdrop.current
-    if (page != null && state === LocalImmersiveHaze.current) return this.immersivePageFrost(page, tint, blur)
-    val fallbackBg = if (Immersive.Page == Color.Transparent) com.music.spotui.ui.immersive.lookTokens(com.music.spotui.data.preferences.LookPref.look).page.copy(alpha = 1f) else Immersive.Page
+    if (page != null && state === LocalImmersiveHaze.current) return this.immersivePageFrost(page, tint, blur, shape)
+    val fallbackBg = if (Immersive.Page == Color.Transparent) com.music.spotui.ui.immersive.lookTokens(com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)).page.copy(alpha = 1f) else Immersive.Page
     // Cupertino below Android 12: Haze cannot blur there, so the bar gets a near-opaque fill, not a veil.
-    val solid = com.music.spotui.data.preferences.LookPref.look == com.music.spotui.data.preferences.Look.CUPERTINO &&
+    val solid = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS) == com.music.spotui.data.preferences.Look.CUPERTINO &&
         android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
     return hazeFrost(state, if (solid) Immersive.GlassFill else tint, blur, fallbackBg)
 }
@@ -128,6 +130,15 @@ internal fun Modifier.immersiveGlassSurface(
     interactionSource: androidx.compose.foundation.interaction.InteractionSource? = null,
 ): Modifier {
     val page = LocalImmersiveBackdrop.current
+    val cupertino = com.music.spotui.ui.look.LocalLook.current ==
+        com.music.spotui.data.preferences.Look.CUPERTINO
+    val reduceMotion = cupertino && com.music.spotui.ui.look.rememberReduceMotion()
+    if (reduceMotion || (cupertino && state == null)) {
+        // Keep controls legible before capture or with motion effects reduced.
+        return this.clip(shape)
+            .background(Color(0xFF232329))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+    }
     val press = rememberGlassPress(interactionSource)
     if (liquid && page != null && state != null && state === LocalImmersiveHaze.current) {
         // Not clipped here: the glass clips itself, and its shadow falls outside the shape.
@@ -142,6 +153,10 @@ internal fun Modifier.immersiveGlassSurface(
             },
         )
         .clip(shape)
-        .then(if (state != null) Modifier.immersiveFrost(state) else Modifier.background(Immersive.GlassFill))
+        .then(if (state != null) Modifier.immersiveFrost(state, shape = shape) else Modifier.background(Immersive.GlassFill))
+        .then(
+            if (cupertino && !liquid) Modifier.background(Color(0xCC232329))
+            else Modifier,
+        )
         .border(1.dp, Immersive.GlassEdge, shape)
 }

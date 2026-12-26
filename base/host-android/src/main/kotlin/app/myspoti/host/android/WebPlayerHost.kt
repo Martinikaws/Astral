@@ -276,7 +276,7 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
             it.onDeviceRegistered = { drmAsked = true; main.removeCallbacks(drmWatch) }
             // An idle page starting to play by itself (a transfer from another device): awake at
             // once, before its state comes and makes it of use.
-            it.onPlaybackReport = { wake(REPORT_AWAKE_MS) }
+            it.onPlaybackReport = { wake(REPORT_AWAKE_MS, "playback report") }
             it.install()
         }
         val webView = this
@@ -1029,6 +1029,7 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
     fun attach(container: ViewGroup, visible: Boolean) = main.post {
         this.container = container
         lastVisible = visible
+        applyAwake()
         // A <select> (the birth month on Spotify's sign-up page) opens its list as a dialog, which
         // needs an Activity: shown, the page works on the activity's context; hidden, on the
         // application's again, so no activity is kept by a page that outlives them. Same page, no reload.
@@ -1089,6 +1090,7 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         closePopup()
         container = null
         lastVisible = false
+        applyAwake()
         (view.parent as? ViewGroup)?.removeView(view)
         (view.context as? android.content.MutableContextWrapper)?.baseContext = context.applicationContext
     }
@@ -1112,15 +1114,15 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
         if (!on) main.postDelayed(breath, BREATH_EVERY_MS)
     }
 
-    override fun commandComing() = wake(COMMAND_AWAKE_MS)
+    override fun commandComing() = wake(COMMAND_AWAKE_MS, "command")
 
     /** The page awake for [ms] at least, then back to what [useful] says. */
-    private fun wake(ms: Long) {
+    private fun wake(ms: Long, reason: String) {
         val until = android.os.SystemClock.uptimeMillis() + ms
         if (until <= awakeUntil) return
         awakeUntil = until
         main.post {
-            applyAwake()
+            applyAwake(reason)
             main.removeCallbacks(wakeOver)
             main.postDelayed(wakeOver, (awakeUntil - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0))
         }
@@ -1131,13 +1133,21 @@ class WebPlayerHost(private val context: Context) : BridgeHost {
     private val wakeOver = Runnable { applyAwake() }
     private val breath: Runnable = Runnable {
         if (useful) return@Runnable
-        wake(BREATH_MS)
+        wake(BREATH_MS, "breath")
         main.postDelayed(breath, BREATH_EVERY_MS)
     }
 
-    private fun applyAwake() {
-        val awake = useful || android.os.SystemClock.uptimeMillis() < awakeUntil
-        (view as? AwakeWebView)?.setAwake(awake)
+    private fun applyAwake(wakeReason: String = "temporary wake") {
+        val reason = when {
+            lastVisible -> "shown"
+            useful -> "useful"
+            android.os.SystemClock.uptimeMillis() < awakeUntil -> wakeReason
+            else -> null
+        }
+        val awake = reason != null
+        if ((view as? AwakeWebView)?.setAwake(awake) == true) {
+            Logbook.log(if (awake) "page: awake ($reason)" else "page: idle, paused")
+        }
         // The renderer is important only while the page is of use (it plays, mirrors, is asked):
         // idle, it is bound to the app's own priority, never waived (a killed renderer is a reload).
         runCatching { view.setRendererPriorityPolicy(if (awake) WebView.RENDERER_PRIORITY_IMPORTANT else WebView.RENDERER_PRIORITY_BOUND, false) }
@@ -1266,12 +1276,16 @@ private class AwakeWebView(context: Context) : WebView(context) {
      * uses is throttled as a hidden tab is (timers once a second, then once a minute). Its view and
      * window visibility are both said again, as Chromium reads them only on these calls.
      */
-    fun setAwake(on: Boolean) {
-        if (on == awake) return
+    fun setAwake(on: Boolean): Boolean {
+        if (on == awake) return false
         awake = on
+        // Visibility alone leaves Chromium's frame callback running on a hidden page.
+        if (on) onResume()
         val window = if (on) View.VISIBLE else if (isAttachedToWindow) realWindowVisibility else View.GONE
         super.onWindowVisibilityChanged(window)
         onVisibilityChanged(this, getVisibility())
+        if (!on) onPause()
+        return true
     }
 
     /**

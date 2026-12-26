@@ -2,6 +2,39 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## v1.2.1
+
+The first stable release of the 1.2.1 betas: everything under v1.2.1-beta.4 below, and the changes from beta.2.
+
+### Changed
+
+- **Retired Looks**: Astral Basic, Starry Night and Glassify change to Astral Interactive, and LiquidMusic changes to Cupertino. Other settings are kept.
+- Regular shuffle applies the next time you start a playlist. Turning it on or off no longer interrupts the current song. Smart Shuffle is unchanged.
+- Library and mini player layouts adapt better to phones and tablets.
+
+### Fixed
+
+- Playlists start on the exact song you pick and keep the sorted order.
+- Playback recovers better from failed starts and resumes.
+
+## v1.2.1-beta.4
+
+### New
+
+- **Keep song controls on fullscreen lyrics** in the Squared Look. When the lyrics take over the screen, the seek bar, shuffle and repeat stay with play and skip. Off by default, in the lyrics settings.
+- **Revera** is a new Look, ported from the open-source app of the same name. Swipe the cover to change song, read the line being sung over the title, and open the lyrics over the whole screen. Pick it in Settings → Display → Look.
+- **Customize theme** gives each part of the app a style of its own: player, mini player, tab bar, icons, every main page, colors, corners and titles. For example, use the Revera player with the old Squared icons. Find it in Settings → Display, under Look. Parts you leave alone follow your Look.
+
+### Improvements
+
+- Playlists, albums, artists, Home and the library load without waiting for the hidden Spotify page, and long lists load several pages at a time. The hidden page is paused when nothing needs it.
+- The slider in the bottom tab bar now uses the refracting glass from the Squared Look in every Look with a floating tab bar on Android 13 and later.
+
+### Fixed
+
+- **Squared Look**: an artist's page no longer crashes when Spotify lists the same release twice in one row, such as "Appears on".
+- Music playing in the background should no longer crackle or lag when the screen turns on to the lock screen. The built-in Spotify player now keeps 500 ms to 1 s of decoded audio ready, like the player for local songs and extensions, and Soloist's audio threads run at audio priority. The Logbook records a line when playback runs out of audio.
+
 ## v1.1.13
 
 ### Improvements

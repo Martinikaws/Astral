@@ -88,7 +88,7 @@ Code that BitChord itself carries from other projects, kept with its own header:
 - `components/ImmersiveOverscroll.kt`: from Convx (https://github.com/cosmictaserdev-creator/Convx), GPL-3.0.
 - `shell/ImmersiveGlass.kt` (Liquid Glass): adapted from BitChord's `app/.../ui/components/LiquidGlass.kt`,
   itself adapted from Echo-Music's GlassEffectConfig / `Modifier.liquidGlass`
-  (https://github.com/EchoMusicApp/Echo-Music), GPL-3.0. The lens of `shell/GlassSelectionPill.kt` and
+  (https://github.com/EchoMusicApp/Echo-Music), GPL-3.0. The motion and structure of `shell/GlassSelectionPill.kt` and
   the minimizing chrome of `shell/ImmersiveChrome.kt` follow BitChord's `floatingtabbar/` files.
 
 ### Apple Music TV — GPL-3.0
@@ -312,6 +312,25 @@ https://github.com/caruno-git/Revera (commit `64dbca9`)
 
 Adapted in v1.0.11: Next and ad-break stall recovery, pause routing, CDN fallback, and playback ad filtering and muting. GPL-3.0; the licence text is in [LICENSE](LICENSE).
 
+## The Revera look
+
+### Revera — GPL-3.0
+https://github.com/caruno-git/Revera (commit `2994f05cca3a867196177563fc39ffb581941f5a`)
+
+The Revera look follows Revera's Immersive layout. Revera is itself a fork of Myspoti
+(https://github.com/kota-zo/myspoti, GPL-3.0), and its player follows BitChord
+(https://github.com/kushagrasinghx/BitChord, GPL-3.0-or-later). These files are adapted from
+`base/app/src/main/`, stay under the GPL-3.0 and say so, with a list of what was changed, in their header:
+
+- `ui/immersive/revera/ReveraPlayer.kt`, from `ui/immersive/player/ImmersivePlayer.kt` and `FullscreenLyricsHeader.kt`
+- `ui/immersive/revera/ReveraPlayerControls.kt`, from `ui/immersive/player/`
+- `ui/immersive/revera/ReveraMiniPlayer.kt`, from `ui/immersive/player/ImmersiveMiniPlayer.kt`
+- the look's colours and sizes in `ui/immersive/ImmersiveTheme.kt` and `ui/theme/Color.kt`, from Revera's `ImmersiveTheme.kt`
+- `res/drawable/ic_bc_*.xml` and the strings in `res/values*/revera_strings.xml`
+
+Revera's name is used only to say where the look comes from. Its app name, logo, YouTube Music, wallpaper and
+speed dial features are not included.
+
 ## The Squared look
 
 ### Square — GPL-3.0
@@ -324,7 +343,8 @@ The adapted code is in `base/app/src/main/java/com/music/spotui/ui/screens/First
 
 
 Copyright (C) Lelonio. The Squared look is a port of Square's UI onto Astral's own session, data
-and playback. These files in `base/app/src/main/java/com/music/spotui/ui/immersive/squared/` are
+and playback. The Kotlin paths below are relative to
+`base/app/src/main/java/com/music/spotui/ui/immersive/squared/`. These files are
 adapted from `app/src/main/java/dev/lelonio/square/` (Square's theme, glass, player and
 components), stay under the GPL-3.0 (the licence text, as Square ships it, is in `base/licenses/GPL-3.0.txt`,
 shown under Open-source licences), and say so, with a list of what was changed, in their header:
@@ -334,7 +354,8 @@ shown under Open-source licences), and say so, with a list of what was changed, 
   setting)
 - `SquaredShell.kt`, from `ui/SquareApp.kt` (the floating tab bar, the mini player, the expanding
   player sheet)
-- `glass/**`, from `ui/glass/**` (verbatim except for the package name)
+- `glass/**`, including `glass/LiquidBottomTabs.kt`, from `ui/glass/**` (verbatim except for the package name)
+- The shared `../shell/GlassSelectionPill.kt` draws with Square's glass.
 - `player/**`, from `ui/player/**`, and `components/**`, from `ui/components/**` (the player, lyrics,
   queue, covers and backdrops; Square's own playback, Spotify Connect, YouTube Music, video and DJ code
   are not carried over, and Coil is replaced by Glide)

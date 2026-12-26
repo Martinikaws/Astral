@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +90,9 @@ import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.House
 import com.adamglin.phosphoricons.fill.MagnifyingGlass
 import com.adamglin.phosphoricons.fill.MusicNotes
+import com.music.spotui.data.preferences.Look
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 import com.music.spotui.ui.components.AddToPlaylistSheet
 import com.music.spotui.ui.components.DevicesSheet
 import com.music.spotui.ui.components.LyricsSourceSheet
@@ -119,6 +126,8 @@ import com.music.spotui.ui.immersive.squared.player.MiniPlayerHeight
 import com.music.spotui.ui.immersive.squared.player.NowPlayingSheet
 import com.music.spotui.ui.immersive.squared.player.PlayerScreen
 import com.music.spotui.ui.immersive.squared.player.playerFilmTint
+import com.music.spotui.ui.look.ThemedMiniPlayer
+import com.music.spotui.ui.look.themeIcon
 import com.music.spotui.ui.navigation.PlayerSheet
 import com.music.spotui.ui.navigation.Routes
 import kotlinx.coroutines.flow.drop
@@ -145,19 +154,25 @@ private val PuckWash = Color(0.131f, 0.131f, 0.131f, 0.535f)
 /**
  * The Squared look's shell around Astral's pages: the glass tab bar with the mini player on it,
  * and the player that opens from the mini player. [content] is the page area (the nav host).
+ *
+ * [bar] off, only the player is drawn: Squared's player over another look's bar. The mini player and
+ * the player of another look, when chosen (see ThemeParts), take the place of Squared's on its bar.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun SquaredShell(
     navController: NavController,
     modifier: Modifier = Modifier,
+    bar: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val player = ThemeParts.look(ThemePart.PLAYER) == Look.SQUARED
+    val foreignMini = ThemeParts.look(ThemePart.MINI_PLAYER) != Look.SQUARED
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { SquaredCatalog.attach(context) }
 
-    val model = rememberSquaredPlayer(navController)
+    val model = rememberSquaredPlayer(navController, full = player)
     val playback = model.playback
     val tabs = rememberTabNavigation(navController)
     val tabletDock = windowSize().large
@@ -174,9 +189,16 @@ fun SquaredShell(
     // written once, when the sheet is let go.
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(sheetOpen, dragging, dragPosition) {
-        if (dragging) expand.snapTo(dragPosition)
-        else expand.animateTo(if (sheetOpen) 1f else 0f, ExpandSpec)
+    var releasedTo by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(sheetOpen, dragging) {
+        if (dragging) {
+            snapshotFlow { dragPosition }.collect { expand.snapTo(it) }
+        } else {
+            // A release can beat the last collected delta. Only snap if its spring will run.
+            if (releasedTo == sheetOpen) expand.snapTo(dragPosition)
+            releasedTo = null
+            expand.animateTo(if (sheetOpen) 1f else 0f, ExpandSpec)
+        }
     }
     LaunchedEffect(navController) {
         navController.currentBackStackEntryFlow.drop(1).collect {
@@ -186,7 +208,7 @@ fun SquaredShell(
     }
 
     // The bar folds with the chrome state the pages already scroll.
-    val chrome = LocalImmersiveChrome.current
+    val chrome = if (bar) LocalImmersiveChrome.current else null
     val barScroll = rememberFloatingTabBarScrollConnection()
     // "Bar folds" in the Squared settings: off keeps the bar whole however the page scrolls.
     val glassStore = remember(context) { SquaredGlassStore.of(context) }
@@ -212,8 +234,9 @@ fun SquaredShell(
         ambientFoot != null -> footToneFor(ambientFoot, lift = false)
         else -> pageColorFor(ambientAccent)
     }
-    val playerFilm by animateColorAsState(
-        targetValue = ambientAccent?.let(::playerFilmTint) ?: PlayerFilmFallback,
+    val playerFilmTarget = remember(ambientAccent) { ambientAccent?.let(::playerFilmTint) ?: PlayerFilmFallback }
+    val playerFilm = animateColorAsState(
+        targetValue = playerFilmTarget,
         animationSpec = tween(600),
         label = "playerFilm",
     )
@@ -224,7 +247,7 @@ fun SquaredShell(
     val navigationPadding = WindowInsets.navigationBars.asPaddingValues()
     val navBar = navigationPadding.calculateBottomPadding()
     val imeUp = WindowInsets.ime.getBottom(density) > 0
-    val chromeVisible = !tabs.fullScreen && !imeUp
+    val chromeVisible = bar && !tabs.fullScreen && !imeUp
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Use the current dock constraints before the page lays out.
@@ -280,7 +303,11 @@ fun SquaredShell(
                             .align(Alignment.BottomCenter)
                             .graphicsLayer { alpha = (1f - expand.value * 3f).coerceIn(0f, 1f) },
                     ) {
-                        val miniPlayer: @Composable (Modifier) -> Unit = { playerModifier ->
+                        val miniPlayer: @Composable (Modifier) -> Unit = mini@{ playerModifier ->
+                            if (foreignMini) {
+                                ThemedMiniPlayer(navController, playerModifier)
+                                return@mini
+                            }
                             CompositionLocalProvider(LocalGlassEffectConfig provides chromeConfig) {
                                 FloatingMiniPlayer(
                                     state = playback,
@@ -288,6 +315,8 @@ fun SquaredShell(
                                     remoteLabel = null,
                                     modifier = playerModifier
                                         .fillMaxWidth()
+                                        // Where another look's player rises from.
+                                        .onGloballyPositioned { PlayerSheet.miniTop = it.boundsInWindow().top }
                                         .then(miniGlass)
                                         .draggable(
                                             state = rememberDraggableState { delta ->
@@ -296,13 +325,18 @@ fun SquaredShell(
                                                 }
                                             },
                                             orientation = Orientation.Vertical,
+                                            // The drag pulls Squared's own sheet up; another look's opens on a tap.
+                                            enabled = player,
                                             onDragStarted = {
+                                                releasedTo = null
                                                 dragPosition = expand.value.coerceIn(0f, 1f)
                                                 dragging = true
                                             },
                                             onDragStopped = { velocity ->
                                                 if (dragging) {
-                                                    PlayerSheet.open.value = squaredDragOpens(dragPosition, velocity)
+                                                    val open = squaredDragOpens(dragPosition, velocity)
+                                                    releasedTo = open
+                                                    PlayerSheet.open.value = open
                                                     dragging = false
                                                 }
                                             },
@@ -347,7 +381,7 @@ fun SquaredShell(
                                 tabBarContentModifier = glass,
                                 colors = FloatingTabBarDefaults.colors(
                                     backgroundColor = GlassFilm,
-                                    accessoryBackgroundColor = GlassFilm,
+                                    accessoryBackgroundColor = if (foreignMini) Color.Transparent else GlassFilm,
                                     selectedTabBackgroundColor = puckWash,
                                     selectedStandaloneTabBackgroundColor = puckWash,
                                 ),
@@ -380,7 +414,7 @@ fun SquaredShell(
                                         }
                                     }
                                 },
-                                contentKey = listOf(active, tabAccent, barInk, labels),
+                                contentKey = listOf(active, tabAccent, barInk, labels, ThemeParts.chosen(ThemePart.ICONS), ThemeParts.look(ThemePart.MINI_PLAYER)),
                                 expandedTabsHeight = BarHeight,
                                 standaloneInExpanded = false,
                                 tabsFillWidth = true,
@@ -401,7 +435,7 @@ fun SquaredShell(
                                         },
                                         icon = {
                                             Icon(
-                                                icons[i],
+                                                themeIcon(icons[i]),
                                                 contentDescription = labels[i],
                                                 tint = if (active == route.route) tabAccent else barInk,
                                                 modifier = Modifier.size(TabIcon),
@@ -418,7 +452,7 @@ fun SquaredShell(
                                     navigationPadding = navigationPadding,
                                     player = if (playback.hasItem) {
                                         { playerModifier ->
-                                            miniPlayer(playerModifier.background(GlassFilm, barShape).clip(barShape))
+                                            miniPlayer(if (foreignMini) playerModifier else playerModifier.background(GlassFilm, barShape).clip(barShape))
                                         }
                                     } else null,
                                     tabs = navBarContent,
@@ -434,7 +468,7 @@ fun SquaredShell(
                     }
                 }
 
-                if (playback.hasItem) {
+                if (player && playback.hasItem) {
                     NowPlayingSheet(
                         progress = expand,
                         onCollapse = { PlayerSheet.open.value = false },
@@ -452,12 +486,10 @@ fun SquaredShell(
                             }
                         },
                         expandedContent = {
-                            CompositionLocalProvider(
-                                LocalInkOverride provides PlayerInk,
-                                LocalContentColor provides PlayerInk,
-                                LocalPlayerFilm provides playerFilm.copy(alpha = 0.5f),
-                                LocalGlassEffectConfig provides chromeConfig.where(GlassComponent.PLAYER).copy(darkGlass = true, surfaceTintColor = playerFilm),
-                            ) {
+                            val playerConfig = remember(chromeConfig, playerFilmTarget) {
+                                chromeConfig.where(GlassComponent.PLAYER).copy(darkGlass = true, surfaceTintColor = playerFilmTarget)
+                            }
+                            ProvidePlayerColors(playerConfig, playerFilm) {
                                 PlayerScreen(
                                     state = playback,
                                     positionMs = model.positionMs,
@@ -539,6 +571,17 @@ fun SquaredShell(
 }
 
 @Composable
+private fun ProvidePlayerColors(config: GlassEffectConfig, playerFilm: State<Color>, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalInkOverride provides PlayerInk,
+        LocalContentColor provides PlayerInk,
+        LocalGlassEffectConfig provides config,
+    ) {
+        CompositionLocalProvider(LocalPlayerFilm provides playerFilm.value.copy(alpha = 0.5f), content = content)
+    }
+}
+
+@Composable
 private fun RowScope.BarTab(
     label: String,
     icon: ImageVector,
@@ -549,7 +592,7 @@ private fun RowScope.BarTab(
 ) {
     val tint = if (selected) accent else ink
     LiquidBottomTab(onClick) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(TabIcon))
+        Icon(themeIcon(icon), contentDescription = null, tint = tint, modifier = Modifier.size(TabIcon))
         Text(label, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
     }
 }

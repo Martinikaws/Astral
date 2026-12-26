@@ -2,6 +2,7 @@ package com.music.spotui.extensions
 
 import app.myspoti.extensions.AudioStream
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.di.LocalQueueOrder
 import java.io.IOException
 
 /**
@@ -33,14 +34,96 @@ object AudioRoute {
     }
 
     /**
-     * The local player's queue: the playable songs with a Spotify id, once each, in order, and
+     * The fallback play advances the route counter itself. Accept that synchronous transition,
+     * but not a later pick (even of this same track), skip or pause while the answer is in flight.
+     * The handoff and all checks after the fallback run on the main thread.
+     */
+    internal class Request(
+        private var expected: Int, private val generation: () -> Int, private val lastAction: () -> Long,
+        private val localStarted: () -> Unit = {},
+    ) : () -> Boolean {
+        private enum class Phase { RESOLVING, FALLBACK, LOCAL, COMPLETE }
+        private var phase = Phase.RESOLVING
+        private var revision = lastAction()
+        var remaining: ((List<SongsModel>) -> List<SongsModel>)? = null
+
+        override fun invoke() = (phase == Phase.RESOLVING || phase == Phase.FALLBACK) &&
+            generation() == expected && revision == lastAction()
+
+        fun fallback(play: () -> Unit) {
+            if (phase != Phase.RESOLVING || !invoke()) return
+            play()
+            expected = generation()
+            revision = lastAction()
+            phase = Phase.FALLBACK
+        }
+
+        fun canTakeOver() = phase == Phase.FALLBACK && invoke()
+
+        fun startLocal(play: () -> Unit) {
+            if (!invoke()) return
+            play()
+            // pauseEngineForLocal advances the same counter. Only this queue can grow now.
+            expected = generation()
+            phase = Phase.LOCAL
+            localStarted()
+        }
+
+        fun ownsQueue() = phase == Phase.LOCAL && generation() == expected
+
+        fun claimCompletion(): Boolean {
+            if (!ownsQueue()) return false
+            phase = Phase.COMPLETE
+            remaining = null
+            return true
+        }
+    }
+
+    /**
+     * A late handoff can arrive before Spotify publishes all upcoming rows. Only extend a
+     * matching prefix of the order from the pick. A different tail may include user edits.
+     */
+    internal fun lateQueue(
+        requested: List<SongsModel>, picked: SongsModel, published: List<SongsModel>,
+        shuffle: Boolean, sameRequest: Boolean,
+    ): List<SongsModel>? {
+        if (!sameRequest) return null
+        if (published.isNotEmpty() && published.first().spotifyTrackId != picked.spotifyTrackId) return null
+        val at = LocalQueueOrder.occurrence(requested, picked)
+        if (at < 0) return null
+        val order = if (shuffle) listOf(picked) + requested.filterIndexed { i, _ -> i != at } else requested.drop(at)
+        if (published.size >= order.size || published.indices.any { published[it].spotifyTrackId != order[it].spotifyTrackId })
+            return published
+        return order
+    }
+
+    /** Compare against the original page, never the editable queue or appended recommendations. */
+    internal fun additions(
+        partial: List<SongsModel>, picked: SongsModel, full: List<SongsModel>, shuffle: Boolean,
+    ): List<SongsModel> {
+        fun rows(list: List<SongsModel>): List<SongsModel> {
+            val (eligible, at) = queue(list, picked)
+            return if (shuffle) eligible else eligible.drop(at)
+        }
+        fun key(song: SongsModel) = song.spotifyTrackId to song.rowUid
+        val left = rows(partial).groupingBy(::key).eachCount().toMutableMap()
+        return rows(full).filter { song ->
+            val id = key(song)
+            val count = left[id] ?: 0
+            if (count > 0) left[id] = count - 1
+            count == 0
+        }
+    }
+
+    /**
+     * The local player's queue: eligible playlist occurrences in displayed order, and
      * where the picked one is in it (it is kept even when marked unplayable: it was picked).
      */
     fun queue(songs: List<SongsModel>, picked: SongsModel): Pair<List<SongsModel>, Int> {
-        val list = songs.filter { it.spotifyTrackId.isNotBlank() && (it.playable || it.spotifyTrackId == picked.spotifyTrackId) }
-            .distinctBy { it.spotifyTrackId }
-            .ifEmpty { listOf(picked) }
-        return list to list.indexOfFirst { it.spotifyTrackId == picked.spotifyTrackId }.coerceAtLeast(0)
+        val at = LocalQueueOrder.occurrence(songs, picked)
+        if (at < 0 || picked.spotifyTrackId.isBlank()) return listOf(picked) to 0
+        val list = songs.filterIndexed { i, row -> i == at || row.playable && row.spotifyTrackId.isNotBlank() }
+        return list to list.indexOfFirst { it === songs[at] }
     }
 
     /**

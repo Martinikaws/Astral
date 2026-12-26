@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.positionOnScreen
@@ -152,7 +153,6 @@ private val GlassHighlight = Highlight(width = 0.75f.dp, alpha = 0.9f)
 
 private val GlassHighlightBlock: () -> Highlight = { GlassHighlight }
 private val GlassShadowBlock: () -> Shadow = { GlassShadow }
-private val FrostShapeBlock: () -> Shape = { androidx.compose.ui.graphics.RectangleShape }
 
 /** How much the lens bulges while the glass is pressed (fraction of its refraction). */
 private const val PRESS_BULGE = 0.35f
@@ -241,11 +241,17 @@ internal fun Modifier.immersiveLiquidGlass(
 /**
  * Haze's frost drawn from the page recording ([LocalImmersiveFrostPage]) instead of Haze: a
  * [blur] (dp) under [tint], nothing else. It follows a page or tab transition frame by frame like
- * the Liquid Glass does. Clip it to its shape before this.
+ * the Liquid Glass does. The export uses [shape] so it matches the visible frost.
  */
 @Composable
-internal fun Modifier.immersivePageFrost(page: LayerBackdrop, tint: Color, blur: Float): Modifier {
+internal fun Modifier.immersivePageFrost(
+    page: LayerBackdrop,
+    tint: Color,
+    blur: Float,
+    shape: Shape = RectangleShape,
+): Modifier {
     val backdrop = remember(page) { PageBackdrop(page) }
+    val shapeBlock = remember(shape) { { shape } }
     val effects = remember(blur) {
         val block: com.music.spotui.ui.immersive.shell.backdrop.BackdropEffectScope.() -> Unit = {
             blur(blur * density * GLASS_RESOLUTION_SCALE)
@@ -258,11 +264,12 @@ internal fun Modifier.immersivePageFrost(page: LayerBackdrop, tint: Color, blur:
     }
     return drawBackdrop(
         backdrop = backdrop,
-        shape = FrostShapeBlock,
+        shape = shapeBlock,
         effects = effects,
         highlight = null,
         shadow = null,
         onDrawSurface = surface,
+        exportedBackdrop = LocalGlassExport.current,
         backdropScale = GLASS_RESOLUTION_SCALE,
     )
 }
@@ -313,7 +320,7 @@ internal class PageBackdrop(private val page: LayerBackdrop) : Backdrop {
         // position on the screen, which is what both windows share.
         val usable = attached && (sameWindow || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         report(usable, source, coordinates, attached, sameWindow, page)
-        val pageFill = if (Immersive.Page == Color.Transparent) com.music.spotui.ui.immersive.lookTokens(com.music.spotui.data.preferences.LookPref.look).page.copy(alpha = 1f) else Immersive.Page
+        val pageFill = if (Immersive.Page == Color.Transparent) com.music.spotui.ui.immersive.lookTokens(com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)).page.copy(alpha = 1f) else Immersive.Page
         drawRect(if (usable) pageFill else Immersive.GlassFill, topLeft = FAR_TOP_LEFT, size = FAR_SIZE)
         if (!usable) return
         if (sameWindow) {

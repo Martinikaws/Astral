@@ -1,5 +1,7 @@
 package com.music.spotui.di
 
+import com.music.spotui.data.entity.SongsModel
+
 /**
  * The local player's play order with Spotify's two parts after the current song: the songs the
  * user queued ("Next in queue", right after it, in the order they were added), then the rest of
@@ -7,6 +9,13 @@ package com.music.spotui.di
  * [isQueued] says which are queued. [cur] is the current song's index.
  */
 internal object LocalQueueOrder {
+    /** A row survives sorting by reference, and a reloaded playlist by its row uid. */
+    fun occurrence(rows: List<SongsModel>, picked: SongsModel): Int =
+        rows.indexOfFirst { it === picked }.takeIf { it >= 0 } ?: rows.indexOfFirst {
+            it.spotifyTrackId == picked.spotifyTrackId && (picked.spotifyTrackId.isNotBlank() || it.url == picked.url) &&
+                (picked.rowUid.isBlank() || it.rowUid == picked.rowUid)
+        }
+
     /** Where a song added goes: right after the current one ([next]), else after the songs queued before it. */
     fun <T> insertIndex(order: List<T>, cur: Int, next: Boolean, isQueued: (T) -> Boolean): Int =
         (cur + 1 + if (next) 0 else queuedAfter(order, cur, isQueued)).coerceIn(0, order.size)

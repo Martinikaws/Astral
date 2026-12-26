@@ -500,7 +500,7 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.HideDjPref.on,
                 onChecked = { com.music.spotui.data.preferences.HideDjPref.set(ctx, it) },
             )
-            val currentLook = com.music.spotui.ui.look.LocalLook.current
+            val currentLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
             // Material You: the wallpaper's accent (Android 12+), in place of the one picked below (Astral Basic only).
             if (currentLook == com.music.spotui.data.preferences.Look.CLASSIC &&
                 com.music.spotui.data.preferences.DynamicColorPref.available
@@ -520,6 +520,14 @@ fun SettingsScreen(navController: NavController) {
                 onChecked = { com.music.spotui.data.preferences.AppFontPref.set(ctx, it) },
             )
             LookRow()
+            // Customize theme: a look for each part of the app.
+            Column(
+                Modifier.fillMaxWidth().clickable { navController.navigate(com.music.spotui.ui.navigation.Routes.ThemeParts.route) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(stringResource(R.string.theme_parts_title), color = AppText, fontSize = 16.sp)
+                Text(stringResource(R.string.theme_parts_row_detail), color = AppMuted, fontSize = 12.sp)
+            }
             SpicyThemeRow()
             PerformanceModeRow()
             OrientationRow()
@@ -610,6 +618,7 @@ fun SettingsScreen(navController: NavController) {
             if (tab == 6) {
             // The account provider: where the library is read from and extension plays are counted (one at a time),
             // with the counting itself right under it.
+            com.music.spotui.ui.components.PlaybackSourceSettings()
             AccountProviderRows()
             if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.NONE)
                 OptionRow(
@@ -700,7 +709,7 @@ private fun LookRow() {
     val liquidRefraction by com.music.spotui.data.preferences.AstralThemePref.liquidGlassRefraction.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(stringResource(R.string.settings_look_title), color = AppText, fontSize = 16.sp)
-        for (l in com.music.spotui.data.preferences.Look.entries) {
+        for (l in com.music.spotui.data.preferences.Look.selectable) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()

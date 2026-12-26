@@ -302,7 +302,7 @@ fun FloatingMiniPlayer(
                     modifier = Modifier.width(expandedControlSize * (1f - fold)).height(controlSize)
                         .graphicsLayer { alpha = 1f - fold }.clipToBounds()) {
                     Icon(
-                        PhosphorIcons.Fill.SkipForward,
+                        com.music.spotui.ui.look.themeIcon(PhosphorIcons.Fill.SkipForward),
                         contentDescription = stringResource(R.string.squared_next),
                         tint = contentColor,
                         modifier = Modifier.size(22.dp),
@@ -327,7 +327,7 @@ fun FloatingMiniPlayer(
                         )
                     }
                     Icon(
-                        if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
+                        com.music.spotui.ui.look.themeIcon(if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play),
                         contentDescription = stringResource(
                             if (state.wantsPlay) R.string.squared_pause else R.string.squared_play,
                         ),

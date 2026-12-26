@@ -600,7 +600,12 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
     private var screenRegistered = false
     private val screenReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { updateLocks(current) }
+        override fun onReceive(context: Context, intent: Intent) {
+            // The Wi-Fi lock held for the dark screen is not dropped the instant the screen comes on:
+            // the radio would change its power mode just as the lock screen takes the CPU.
+            if (intent.action == Intent.ACTION_SCREEN_ON) locks.noteLoad(android.os.SystemClock.elapsedRealtime())
+            updateLocks(current)
+        }
     }
 
     private var cpuLock: android.os.PowerManager.WakeLock? = null

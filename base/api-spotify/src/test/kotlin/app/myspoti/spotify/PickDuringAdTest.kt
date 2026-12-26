@@ -6,6 +6,7 @@ import app.myspoti.spotify.bridge.BridgeHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -93,6 +94,25 @@ class PickDuringAdTest {
         player.play("spotify:playlist:C", trackUri = "spotify:track:P")
         waitFor("play sent") { plays().isNotEmpty() }
         assertEquals(1, plays().size)
+    }
+
+    @Test fun `an indexed sorted pick names the occurrence and a refusal leaves the provider queue alone`() = time.test {
+        host.post("""{"type":"ready"}""")
+        host.post(state(track("A"), track("B")))
+        waitFor("state") { player.state.value != null }
+        val ordered = listOf("A", "B", "A", "C", "D").map { "spotify:track:$it" }
+        var refusal: List<String>? = null
+        val watch = scope.launch { player.orderedRefusal.collect { refusal = it } }
+        player.play("spotify:playlist:C", "spotify:track:A", index = 2, order = ordered)
+        val sent = plays().single()
+        assertTrue(""""index":2""" in sent)
+        assertTrue(ordered.joinToString(",", "[", "]") { "\"$it\"" } in sent)
+        host.post("""{"type":"refused","kind":"play"}""")
+        waitFor("ordered refusal") { refusal != null }
+        assertTrue(refusal === ordered)
+        watch.cancel()
+        assertEquals(1, plays().size)
+        assertTrue(host.calls.none { it.first == "player.setShuffle" || it.first == "queue.add" })
     }
 
     @Test fun `the fallback after a refused pick keeps the order it was picked in`() = time.test {
