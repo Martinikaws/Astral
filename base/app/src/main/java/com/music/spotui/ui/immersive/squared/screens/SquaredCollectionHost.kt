@@ -73,11 +73,12 @@ fun SquaredCollectionHost(navController: NavController, type: String, id: String
     val page = (resp as? Response.Success)?.data
     val byTrack = remember(page) { page?.tracks.orEmpty().indexedByTrack() }
     val byRec = remember(recs) { recs.orEmpty().indexedByTrack() }
-    val state = remember(resp, saved, editable, kind) {
+    val trackCache = remember(type, id) { CollectionTrackCache() }
+    val state = remember(resp, saved, editable, kind, trackCache) {
         when (val r = resp) {
             is Response.Loading -> SquaredPlaylistState(kind = kind, loading = true)
             is Response.Error -> SquaredPlaylistState(kind = kind, error = r.error)
-            is Response.Success -> r.data.toCollectionState(kind, saved = saved, mine = editable)
+            is Response.Success -> r.data.toCollectionState(kind, saved = saved, mine = editable, trackCache = trackCache)
         }
     }
 
@@ -350,13 +351,34 @@ fun SquaredShowHost(navController: NavController, showId: String, showName: Stri
     )
 }
 
+internal class CollectionTrackCache {
+    private var previous = emptyList<SongsModel>() to emptyList<CatalogTrack>()
+
+    fun map(songs: List<SongsModel>): List<CatalogTrack> {
+        val (source, mapped) = previous
+        if (songs === source) return mapped
+        val tracks = songs.mapIndexed { index, song ->
+            val old = source.getOrNull(index)
+            if (song === old || song == old) mapped[index] else song.toCatalogTrack()
+        }
+        // Keep each page paired with its own tracks even if composition is discarded.
+        previous = songs to tracks
+        return tracks
+    }
+}
+
 /** A collection page of Astral as the state Square's page draws. */
-internal fun ContextPageModel.toCollectionState(kind: SquaredDetailKind, saved: Boolean, mine: Boolean): SquaredPlaylistState =
+internal fun ContextPageModel.toCollectionState(
+    kind: SquaredDetailKind,
+    saved: Boolean,
+    mine: Boolean,
+    trackCache: CollectionTrackCache = CollectionTrackCache(),
+): SquaredPlaylistState =
     SquaredPlaylistState(
         uri = uri,
         name = name,
         artworkUrl = coverUri.takeIf { it.isNotBlank() },
-        tracks = tracks.map { it.toCatalogTrack() },
+        tracks = trackCache.map(tracks),
         loadingMore = !complete,
         kind = kind,
         description = description,

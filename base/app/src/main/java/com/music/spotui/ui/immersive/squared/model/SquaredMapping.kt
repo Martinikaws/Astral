@@ -92,19 +92,20 @@ object SquaredUris {
 // ---------------------------------------------------------------------------------------------
 // Tracks
 
+private fun SongsModel.catalogUri(): String = when {
+    isEpisode -> SquaredUris.episode(url.removePrefix("episode:"))
+    isYouTube -> url
+    spotifyTrackId.isNotBlank() -> "spotify:track:$spotifyTrackId"
+    else -> url
+}
+
 /** A song or episode of Astral's as Square's lists draw it. */
 fun SongsModel.toCatalogTrack(): CatalogTrack {
     val episode = isEpisode
-    val uri = when {
-        episode -> SquaredUris.episode(url.removePrefix("episode:"))
-        isYouTube -> url
-        spotifyTrackId.isNotBlank() -> "spotify:track:$spotifyTrackId"
-        else -> url
-    }
     val names = singer.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     return CatalogTrack(
         rowUid = rowUid,
-        uri = uri,
+        uri = catalogUri(),
         name = title,
         artist = artistWithSource,
         artistUri = artistIds.firstOrNull()?.let { "spotify:artist:$it" },
@@ -131,7 +132,7 @@ fun trackKey(uri: String, rowUid: String): String = if (rowUid.isBlank()) uri el
 fun List<SongsModel>.indexedByTrack(): Map<String, SongsModel> {
     val map = LinkedHashMap<String, SongsModel>(size)
     forEach { song ->
-        val uri = song.toCatalogTrack().uri
+        val uri = song.catalogUri()
         map.putIfAbsent(uri, song)
         if (song.rowUid.isNotBlank()) map[trackKey(uri, song.rowUid)] = song
     }
