@@ -157,6 +157,14 @@ class LookMigrationTest {
         assertEquals(PageStyle.ORPHEON_GLASS, PageStyle.forLook(Look.SQUARED))
     }
 
+    @Test fun `Revera is an immersive look with its own key`() {
+        assertEquals(Look.REVERA, Look.fromKey("revera"))
+        assertEquals(Look.REVERA, Look.fromKey("REVERA"))
+        assertTrue(Look.REVERA.isImmersive())
+        assertEquals("revera", Look.REVERA.key)
+        assertEquals(PageStyle.ORPHEON_GLASS, PageStyle.forLook(Look.REVERA))
+    }
+
     @Test fun `Squared's label and detail never name Apple or Liquid Glass`() {
         val text = (Look.SQUARED.label + " " + Look.SQUARED.detail).lowercase()
         assertTrue("apple" !in text && "liquid glass" !in text)

@@ -49,7 +49,8 @@ import androidx.compose.ui.unit.sp
 import app.myspoti.engine.R
 import com.music.spotui.data.api.SupportReminder
 import com.music.spotui.data.api.SupportReminder.Accent
-import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 import com.music.spotui.data.api.SupportReminder.Level
 import com.music.spotui.ui.theme.AppAccent
 
@@ -131,13 +132,12 @@ fun SupporterSheet(onDismiss: () -> Unit) {
             }
             Text(stringResource(R.string.supporter_thanks_title), color = AppMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
 
-            if (SupportReminder.honoursChosenAccent(LookPref.look)) {
+            if (SupportReminder.honoursChosenAccent(ThemeParts.look(ThemePart.COLORS))) {
             Text(stringResource(R.string.supporter_accent), color = AppText, fontSize = 16.sp, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (SupportReminder.hasLookDefaultAccent(LookPref.look)) {
-                    val defaultSelected = SupportReminder.usesLookDefaultAccent(LookPref.look)
-                    val defaultColor = if (LookPref.look == com.music.spotui.data.preferences.Look.STARRY_NIGHT) com.music.spotui.ui.theme.StarryAccent
-                        else com.music.spotui.ui.theme.LiquidMusicAccent
+                if (SupportReminder.hasLookDefaultAccent(ThemeParts.look(ThemePart.COLORS))) {
+                    val defaultSelected = SupportReminder.usesLookDefaultAccent(ThemeParts.look(ThemePart.COLORS))
+                    val defaultColor = com.music.spotui.ui.theme.lookDefaultAccent(ThemeParts.look(ThemePart.COLORS))
                     val defaultName = stringResource(R.string.accent_look_default)
                     Box(
                         Modifier.size(40.dp).semantics { contentDescription = defaultName }.clip(CircleShape).background(defaultColor)
@@ -146,14 +146,14 @@ fun SupporterSheet(onDismiss: () -> Unit) {
                     )
                 }
                 for (a in Accent.entries) {
-                    val selected = !SupportReminder.usesLookDefaultAccent(LookPref.look) &&
-                        (!SupportReminder.usesImmersiveAccent(LookPref.look) || SupportReminder.immersiveAccentChosen) &&
-                        SupportReminder.accentOf(LookPref.look) == a
+                    val selected = !SupportReminder.usesLookDefaultAccent(ThemeParts.look(ThemePart.COLORS)) &&
+                        (!SupportReminder.usesImmersiveAccent(ThemeParts.look(ThemePart.COLORS)) || SupportReminder.immersiveAccentChosen) &&
+                        SupportReminder.accentOf(ThemeParts.look(ThemePart.COLORS)) == a
                     val name = stringResource(accentName(a))
                     Box(
                         Modifier.size(40.dp).semantics { contentDescription = name }.clip(CircleShape).background(a.color)
                             .then(if (selected) Modifier.border(3.dp, AppText, CircleShape) else Modifier)
-                            .pressable(0.92f) { SupportReminder.setAccent(context, LookPref.look, a) },
+                            .pressable(0.92f) { SupportReminder.setAccent(context, ThemeParts.look(ThemePart.COLORS), a) },
                     )
                 }
             }

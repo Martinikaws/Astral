@@ -13,6 +13,8 @@
 ### Fixed
 
 - Music playing in the background should no longer crackle or lag when the screen turns on to the lock screen. The built-in Spotify player now keeps 500 ms to 1 s of decoded audio ready, like the player for local songs and extensions, and Soloist's audio threads run at audio priority. The Logbook records a line when playback runs out of audio.
+- **Revera** is a new Look, ported from the open-source app of the same name. Swipe the cover to change song, read the line being sung over the title, and open the lyrics over the whole screen. Pick it in Settings → Display → Look.
+- **Customize theme** gives each part of the app a style of its own: player, mini player, tab bar, icons, every main page, colors, corners and titles. For example, use the Revera player with the old Squared icons. Find it in Settings → Display, under Look. Parts you leave alone follow your Look.
 
 ## v1.1.13
 

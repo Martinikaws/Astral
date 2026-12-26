@@ -1,7 +1,7 @@
 package com.music.spotui.data.preferences
 
 /*
- * The app's unified look (Astral Basic, Astral Interactive, Spotifusion 1:1, Glassify, LiquidMusic, Starry Night),
+ * The app's unified look (Astral Basic, Astral Interactive, Spotifusion 1:1, Glassify, LiquidMusic, Starry Night, Cupertino, Squared, Revera),
  * picked during onboarding or changed live in Settings → Look.
  */
 
@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The eight unified app looks. [CLASSIC] is the default fallback. */
+/** The nine unified app looks. [CLASSIC] is the default fallback. */
 enum class Look(
     val key: String,
     val label: String,
@@ -56,11 +56,17 @@ enum class Look(
         key = "squared",
         label = "Squared",
         detail = "Edge-to-edge artwork, a floating glass tab bar and an expanding player with word-by-word lyrics.",
+    ),
+    REVERA(
+        key = "revera",
+        label = "Revera",
+        detail = "Black pages, a cover you swipe between songs, the sung line under it & lyrics full screen.",
     );
 
-    /** True for floating interactive shells ([IMMERSIVE], [GLASSIFY], [LIQUID_MUSIC], [STARRY_NIGHT], [CUPERTINO], [SQUARED]). */
+    /** True for floating interactive shells ([IMMERSIVE], [GLASSIFY], [LIQUID_MUSIC], [STARRY_NIGHT], [CUPERTINO], [SQUARED], [REVERA]). */
     fun isImmersive(): Boolean =
-        this == IMMERSIVE || this == GLASSIFY || this == LIQUID_MUSIC || this == STARRY_NIGHT || this == CUPERTINO || this == SQUARED
+        this == IMMERSIVE || this == GLASSIFY || this == LIQUID_MUSIC || this == STARRY_NIGHT || this == CUPERTINO || this == SQUARED ||
+            this == REVERA
 
     companion object {
         val selectable: List<Look> = listOf(IMMERSIVE, SPOTIFUSION, CUPERTINO, SQUARED)
@@ -83,6 +89,7 @@ enum class Look(
                 "starry_night", "starrynight" -> STARRY_NIGHT
                 "cupertino", "apple_music_style" -> CUPERTINO
                 "squared" -> SQUARED
+                "revera" -> REVERA
                 else -> entries.firstOrNull {
                     it.name.equals(norm, ignoreCase = true) || it.key.equals(norm, ignoreCase = true)
                 } ?: CLASSIC
@@ -196,7 +203,7 @@ internal object LookMigration {
         // enable state lives in StarryNightPref.
         val mode = when (newLook) {
             Look.GLASSIFY -> "GLASSIFY"
-            Look.LIQUID_MUSIC, Look.CUPERTINO, Look.SQUARED -> "LIQUID_MUSIC"
+            Look.LIQUID_MUSIC, Look.CUPERTINO, Look.SQUARED, Look.REVERA -> "LIQUID_MUSIC"
             else -> "STARRY_NIGHT"
         }
         if (theme != null && theme != mode) e.putString(THEME_MODE, mode)

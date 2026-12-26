@@ -178,13 +178,13 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
         content: @Composable () -> Unit,
     ) {
         // The tokens read the stored look (not LocalLook); Cupertino's palette needs it set. Reset in dropHost.
-        if (look == Look.CUPERTINO || look == Look.SQUARED) com.music.spotui.data.preferences.LookPref.set(rule.activity, look)
+        if (look == Look.CUPERTINO || look == Look.SQUARED || look == Look.REVERA) com.music.spotui.data.preferences.LookPref.set(rule.activity, look)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             SpotuiTheme {
                 CompositionLocalProvider(LocalLook provides look) {
                     ProvideWindowSize {
-                        Box(Modifier.fillMaxSize().background(if (look == Look.IMMERSIVE || look == Look.CUPERTINO || look == Look.SQUARED) Color.Black else Color(0xFF121212))) { content() }
+                        Box(Modifier.fillMaxSize().background(if (look == Look.IMMERSIVE || look == Look.CUPERTINO || look == Look.SQUARED || look == Look.REVERA) Color.Black else Color(0xFF121212))) { content() }
                     }
                 }
             }
@@ -433,6 +433,7 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
     @After fun dropHost() {
         // The look first: it overwrites the theme mode and the stars. The page-style override has no reader, so it ends cleared.
         val ctx = RuntimeEnvironment.getApplication()
+        com.music.spotui.data.preferences.ThemeParts.reset(ctx)
         com.music.spotui.data.preferences.LookPref.set(ctx, savedLook)
         com.music.spotui.data.preferences.AstralThemePref.setThemeMode(ctx, savedThemeMode)
         com.music.spotui.data.preferences.StarryNightPref.setEnabled(ctx, savedStarsExtra)
@@ -445,6 +446,47 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
     @Test fun classicSettings() = bareHost().let { shoot("classic-settings") {
         ClassicShell("detail", capped = true) { nav -> com.music.spotui.ui.screens.SettingsScreen(nav) }
     } }
+
+    // ---- Customize theme: parts of other looks ----
+
+    private fun parts(vararg chosen: Pair<com.music.spotui.data.preferences.ThemePart, Look>) =
+        chosen.forEach { (part, look) -> com.music.spotui.data.preferences.ThemeParts.set(RuntimeEnvironment.getApplication(), part, look) }
+
+    @Test fun themePartsPage() {
+        parts(com.music.spotui.data.preferences.ThemePart.PLAYER to Look.REVERA, com.music.spotui.data.preferences.ThemePart.ICONS to Look.SQUARED)
+        shoot("theme-parts", Look.REVERA) { com.music.spotui.ui.immersive.pages.ThemePartsPage {} }
+    }
+
+    /** Revera's bar with Squared's mini player and icons on it. */
+    @Test fun themeSquaredMiniOnReveraBar() {
+        parts(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER to Look.SQUARED, com.music.spotui.data.preferences.ThemePart.ICONS to Look.SQUARED)
+        shoot("theme-squaredmini-reverabar", Look.REVERA) {
+            Box(Modifier.fillMaxSize()) {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = Routes.Home.route) { composable(Routes.Home.route) {} }
+                com.music.spotui.ui.immersive.shell.ImmersiveBottomChrome(
+                    nav, miniPlayer = { com.music.spotui.ui.look.ThemedMiniPlayer(nav, it) }, modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    /** Squared's bar with Revera's mini player on it. */
+    @Test fun themeReveraMiniOnSquaredBar() {
+        parts(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER to Look.REVERA, com.music.spotui.data.preferences.ThemePart.PLAYER to Look.REVERA)
+        shoot("theme-reveramini-squaredbar", Look.SQUARED) {
+            val nav = rememberNavController()
+            com.music.spotui.ui.immersive.squared.SquaredShell(nav) {
+                NavHost(nav, startDestination = Routes.Home.route) { composable(Routes.Home.route) {} }
+            }
+        }
+    }
+
+    /** Astral Basic's bar with Revera's mini player and Squared's icons. */
+    @Test fun themeReveraMiniOnClassicBar() {
+        parts(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER to Look.REVERA, com.music.spotui.data.preferences.ThemePart.ICONS to Look.SQUARED)
+        shoot("theme-reveramini-classicbar") { ClassicShell(Routes.Home.route, capped = false) { nav -> com.music.spotui.ui.screens.HomeFeedContent(nav, feed) } }
+    }
 
     @Test fun classicPlayer() = shoot("classic-player") {
         com.music.spotui.ui.screens.PlayerScreen(rememberNavController())
@@ -466,6 +508,16 @@ abstract class AdaptiveScreenshotTest(private val size: String) {
 
     @Test fun immersivePlayer() = shoot("immersive-player", Look.IMMERSIVE) {
         ImmersivePlayer(
+            ImmersivePlayerState(title = "Breathe Deeper (Extended Version With A Long Title)", artist = "Tame Impala, Lil Yachty",
+                album = "The Slow Rush", playing = true, positionMs = { 74_000L }, durationMs = 372_000L,
+                shuffle = true, repeatMode = ImmersiveRepeat.ALL, liked = true, contextName = "Night Drive"),
+            ImmersivePlayerActions(),
+            navController = rememberNavController(),
+        )
+    }
+
+    @Test fun reveraPlayer() = shoot("revera-player", Look.REVERA) {
+        com.music.spotui.ui.immersive.revera.ReveraPlayer(
             ImmersivePlayerState(title = "Breathe Deeper (Extended Version With A Long Title)", artist = "Tame Impala, Lil Yachty",
                 album = "The Slow Rush", playing = true, positionMs = { 74_000L }, durationMs = 372_000L,
                 shuffle = true, repeatMode = ImmersiveRepeat.ALL, liked = true, contextName = "Night Drive"),

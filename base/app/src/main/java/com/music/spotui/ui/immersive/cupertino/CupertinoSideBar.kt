@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -123,7 +122,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
                     label = tabLabel(item),
                     selected = tabs.selectedTab == item.route,
                     onClick = { tabs.onTabClick(item) },
-                ) { tint -> Icon(painterResource(item.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
+                ) { tint -> Icon(com.music.spotui.ui.look.themeIcon(item.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
             }
             Spacer(Modifier.height(14.dp))
             // The Library as a section: its page (all kinds) first, then a shortcut per kind.
@@ -136,7 +135,7 @@ fun CupertinoSideBar(navController: NavController, modifier: Modifier = Modifier
                 label = stringResource(R.string.cupertino_recently_added),
                 selected = onLibrary && libraryKind == LibraryChip.ALL,
                 onClick = { CupertinoNav.openLibrary(LibraryChip.ALL, tabs.onTabClick) },
-            ) { tint -> Icon(painterResource(Routes.Library.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
+            ) { tint -> Icon(com.music.spotui.ui.look.themeIcon(Routes.Library.icon), null, tint = tint, modifier = Modifier.size(22.dp)) }
             LibraryKinds.forEach { (kind, label, icon) ->
                 SideRow(
                     label = stringResource(label),

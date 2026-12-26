@@ -41,13 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.music.spotui.ui.components.MiniPlayer
 
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
@@ -139,7 +137,9 @@ fun MainBottomNavigation(navController: NavHostController) {
                             // capsule, not a bar across a desktop window.
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Box(if (com.music.spotui.ui.components.windowSize().navigationRail) Modifier.widthIn(max = com.music.spotui.ui.components.WindowSize.MaxMiniPlayerWidth) else Modifier) {
-                                    MiniPlayer()
+                                    // A floating capsule of another look keeps its margin to the edges.
+                                    val capsule = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER).isImmersive()
+                                    com.music.spotui.ui.look.ThemedMiniPlayer(navController, if (capsule) Modifier.padding(horizontal = 8.dp) else Modifier)
                                 }
                             }
                         }
@@ -336,7 +336,7 @@ private fun RowScope.NavBarTab(
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = com.music.spotui.ui.look.themeIcon(iconRes),
                 // The label right below already names the tab for TalkBack.
                 contentDescription = null,
                 tint = tint,

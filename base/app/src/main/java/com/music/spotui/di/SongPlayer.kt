@@ -1332,7 +1332,7 @@ object SongPlayer {
         mv.onAudioBuffering(isBuffering, song.spotifyTrackId)
         // Clips are shown on every look that uses the classic player (Astral Basic, Spotifusion 1:1);
         // the floating glass shells (Astral Interactive, Glassify, LiquidMusic) show none, so none is looked up there.
-        val clipsShown = !com.music.spotui.data.preferences.LookPref.look.isImmersive()
+        val clipsShown = !com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.PLAYER).isImmersive()
         // Clip lookup only where it can pay off: video wanted, or the player screen
         // is up (toggle then is instant). Looking up every track by default cost
         // searches and full-audio alignment downloads for users who never watch.

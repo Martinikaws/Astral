@@ -1335,7 +1335,7 @@ fun PlayerFull(
                 .size(40.dp)
             ,
             tint = Color.White,
-            painter = painterResource(id = R.drawable.ic_player_back),
+            painter = com.music.spotui.ui.look.themeIcon(R.drawable.ic_player_back),
             contentDescription = stringResource(R.string.np_content_desc_prev))
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
@@ -1390,7 +1390,7 @@ fun PlayerFull(
                 .size(40.dp)
             ,
             tint = Color.White,
-            painter = painterResource(id = R.drawable.ic_player_skip),
+            painter = com.music.spotui.ui.look.themeIcon(R.drawable.ic_player_skip),
             contentDescription = stringResource(R.string.np_content_desc_next))
         Icon(
             modifier = Modifier

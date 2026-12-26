@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Revera look. The badges and the full screen lyrics button come with their translations from Revera (github.com/caruno-git/Revera, GPL-3.0). -->
+<resources>
+    <string name="player_badge_lossless">Lossless</string>
+    <string name="player_badge_hi_res_lossless">Hi-Res Lossless</string>
+    <string name="player_badge_high_quality">High Quality</string>
+    <string name="player_badge_upgrading">Upgrading quality…</string>
+    <string name="player_badge_mixing">Mixing</string>
+    <string name="revera_lyrics_collapse">Exit full screen lyrics</string>
+    <string name="revera_lyrics_strip_title">Lyric under the cover</string>
+    <string name="revera_lyrics_strip_detail">In the Revera player, show the line being sung over the title. Tap it for the full lyrics.</string>
+</resources>

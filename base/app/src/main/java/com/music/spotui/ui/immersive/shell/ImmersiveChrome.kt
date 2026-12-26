@@ -38,7 +38,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
@@ -50,6 +49,7 @@ import app.myspoti.engine.R
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.immersive.motion.ImmersiveMotion
 import com.music.spotui.ui.look.rememberReduceMotion
+import com.music.spotui.ui.look.themeIcon
 import com.music.spotui.ui.navigation.Routes
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -311,7 +311,7 @@ private fun MinimizedTabPill(selectedTab: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(item.icon),
+            painter = themeIcon(item.icon),
             contentDescription = stringResource(R.string.immersive_expand_tab_bar),
             tint = Immersive.Accent,
             modifier = Modifier.size(25.dp),

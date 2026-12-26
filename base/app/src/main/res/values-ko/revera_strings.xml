@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Revera look. The badges and the full screen lyrics button come with their translations from Revera (github.com/caruno-git/Revera, GPL-3.0). -->
+<resources>
+    <string name="player_badge_lossless">무손실</string>
+    <string name="player_badge_hi_res_lossless">고해상도 무손실</string>
+    <string name="player_badge_high_quality">고품질</string>
+    <string name="player_badge_upgrading">품질을 업그레이드하는 중…</string>
+    <string name="player_badge_mixing">혼입</string>
+    <string name="revera_lyrics_collapse">전체 화면 가사 종료</string>
+</resources>

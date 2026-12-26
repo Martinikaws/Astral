@@ -312,6 +312,25 @@ https://github.com/caruno-git/Revera (commit `64dbca9`)
 
 Adapted in v1.0.11: Next and ad-break stall recovery, pause routing, CDN fallback, and playback ad filtering and muting. GPL-3.0; the licence text is in [LICENSE](LICENSE).
 
+## The Revera look
+
+### Revera — GPL-3.0
+https://github.com/caruno-git/Revera (commit `2994f05cca3a867196177563fc39ffb581941f5a`)
+
+The Revera look follows Revera's Immersive layout. Revera is itself a fork of Myspoti
+(https://github.com/kota-zo/myspoti, GPL-3.0), and its player follows BitChord
+(https://github.com/kushagrasinghx/BitChord, GPL-3.0-or-later). These files are adapted from
+`base/app/src/main/`, stay under the GPL-3.0 and say so, with a list of what was changed, in their header:
+
+- `ui/immersive/revera/ReveraPlayer.kt`, from `ui/immersive/player/ImmersivePlayer.kt` and `FullscreenLyricsHeader.kt`
+- `ui/immersive/revera/ReveraPlayerControls.kt`, from `ui/immersive/player/`
+- `ui/immersive/revera/ReveraMiniPlayer.kt`, from `ui/immersive/player/ImmersiveMiniPlayer.kt`
+- the look's colours and sizes in `ui/immersive/ImmersiveTheme.kt` and `ui/theme/Color.kt`, from Revera's `ImmersiveTheme.kt`
+- `res/drawable/ic_bc_*.xml` and the strings in `res/values*/revera_strings.xml`
+
+Revera's name is used only to say where the look comes from. Its app name, logo, YouTube Music, wallpaper and
+speed dial features are not included.
+
 ## The Squared look
 
 ### Square — GPL-3.0

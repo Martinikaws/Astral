@@ -336,7 +336,7 @@ private fun TransportGlyph(
         // Play and pause swap as in the Classic player (the skip glyphs never change).
         com.music.spotui.ui.components.GlyphSwap(icon) { glyph ->
             Icon(
-                imageVector = glyph,
+                painter = com.music.spotui.ui.look.themeIcon(glyph),
                 contentDescription = contentDescription,
                 tint = Color.White,
                 modifier = Modifier
