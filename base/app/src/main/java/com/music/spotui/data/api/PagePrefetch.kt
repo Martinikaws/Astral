@@ -1,5 +1,6 @@
 package com.music.spotui.data.api
 
+import com.music.spotui.data.entity.ContextPageModel
 import com.music.spotui.data.entity.LibraryEntry
 import com.music.spotui.di.Graph
 import kotlinx.coroutines.CoroutineScope
@@ -17,13 +18,13 @@ import kotlinx.coroutines.launch
  */
 object PagePrefetch {
     private const val COUNT = 4
-    /** Pages kept on storage: the prefetched ones plus a few the user opened since. */
-    const val KEEP = 8
+    /** Prefetched and opened playlists share the same storage limit. */
+    const val KEEP = 40
     private const val IDLE_MS = 20_000L
     private const val FRESH_MS = 30 * 60_000L
     private const val MIN_GAP_MS = 10 * 60_000L
     /** A bigger playlist is left to the network: its file would be large for one open. */
-    private const val MAX_TRACKS = 1_000
+    const val MAX_TRACKS = 1_000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var lastRun = 0L
@@ -56,21 +57,28 @@ object PagePrefetch {
                 if (com.music.spotui.data.DataSaver.metered) return@launch
                 val saved = ScreenCache.pageSavedAt(id)
                 if (saved != null && System.currentTimeMillis() - saved < FRESH_MS) continue
-                val page = runCatching {
+                // Only getPlaylistPage knows whether a complete result lost a page to a failed request.
+                runCatching {
                     Graph.api.getPlaylistPage(id).first { it is Response.Success && it.data.complete || it is Response.Error }
-                }.getOrNull()
-                val kept = (page as? Response.Success)?.data?.takeIf { it.tracks.isNotEmpty() && it.tracks.size <= MAX_TRACKS }
-                kept?.let { ScreenCache.page(id).write(it) }
-                android.util.Log.d("Myspoti", "prefetch playlist ${id.take(6)}…: ${kept?.tracks?.size?.let { "$it songs kept on storage" } ?: "not kept"}")
+                }
                 delay(1_500) // one after the other, gently
             }
-            ScreenCache.prunePages(KEEP)
         }
     }
 
-    /** A page just read whole from the network: its copy on storage, when it has one, follows. */
-    fun refreshed(id: String, page: com.music.spotui.data.entity.ContextPageModel) {
-        if (!page.complete || page.tracks.size > MAX_TRACKS || ScreenCache.pageSavedAt(id) == null) return
-        ScreenCache.page(id).write(page)
+    internal fun matchesBeforeEdit(saved: ContextPageModel?, before: ContextPageModel): Boolean {
+        if (saved == null || !saved.complete || !before.complete || saved.uri != before.uri) return false
+        if (saved.tracks.size != before.tracks.size) return false
+        if (saved.tracks == before.tracks) return true
+        // A previous move may still be saving the same rows in a different order.
+        val rows = saved.tracks.mapTo(HashSet()) { it.rowUid }
+        return "" !in rows && before.tracks.all { rows.remove(it.rowUid) }
+    }
+
+    // A failed read can look complete, and an edit can legitimately change the track count.
+    fun refreshed(id: String, before: ContextPageModel, page: ContextPageModel) {
+        if (!page.complete || before.uri != page.uri || page.tracks.size > MAX_TRACKS) return
+        val entry = ScreenCache.page(id)
+        if (matchesBeforeEdit(entry.read(), before)) entry.write(page)
     }
 }
