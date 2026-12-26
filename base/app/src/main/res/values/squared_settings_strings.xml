@@ -17,6 +17,8 @@
     <string name="squared_lyrics_style">How the lyrics are drawn</string>
     <string name="squared_lyrics_style_animated">Animated</string>
     <string name="squared_lyrics_style_classic">Classic</string>
+    <string name="squared_lyrics_controls">Keep song controls on fullscreen lyrics</string>
+    <string name="squared_lyrics_controls_note">The seek bar, shuffle and repeat stay on screen when the lyrics take over</string>
     <string name="squared_group_sound">Sound</string>
     <string name="squared_group_sound_summary">Quality, transitions, speed</string>
     <string name="squared_group_listening">Listening</string>

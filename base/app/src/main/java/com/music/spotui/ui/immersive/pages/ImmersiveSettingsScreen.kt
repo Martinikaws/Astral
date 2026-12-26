@@ -506,6 +506,16 @@ private fun LyricsPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                         },
                     )
                 }
+                row {
+                    val prefs = com.music.spotui.ui.immersive.squared.SquaredPrefs.of(ctx)
+                    val lyricsControls by prefs.lyricsControls.collectAsStateWithLifecycle()
+                    ImmersiveSwitchRow(
+                        stringResource(R.string.squared_lyrics_controls),
+                        checked = lyricsControls,
+                        onChecked = { prefs.setLyricsControls(it) },
+                        detail = stringResource(R.string.squared_lyrics_controls_note),
+                    )
+                }
             }
         }
         immersiveGroup("lyrics") {
