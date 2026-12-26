@@ -11,30 +11,42 @@ class LikedMergeTest {
 
     @Test fun aNewLikeGoesOnTop() {
         val known = listOf("b", "c").map(::song)
-        assertEquals(listOf("a", "b", "c"), ids(Api.LikedCache.merge(listOf("a", "b", "c").map(::song), known)))
+        assertEquals(listOf("a", "b", "c"), ids(Api.LikedCache.merge(listOf("a", "b", "c").map(::song), known, whole = true)))
     }
 
     @Test fun anUnlikedSongLeavesTheList() {
         val known = listOf("a", "b", "c").map(::song)
-        assertEquals(listOf("a", "c"), ids(Api.LikedCache.merge(listOf("a", "c").map(::song), known)))
+        assertEquals(listOf("a", "c"), ids(Api.LikedCache.merge(listOf("a", "c").map(::song), known, whole = true)))
     }
 
     @Test fun olderSongsAfterAFullFirstPageStay() {
         val head = (1..50).map { song("n$it") }
         val known = (2..50).map { song("n$it") } + listOf(song("old1"), song("old2"))
-        val merged = Api.LikedCache.merge(head, known)
+        val merged = Api.LikedCache.merge(head, known, whole = false)
         assertEquals(52, merged.size)
         assertEquals(listOf("old1", "old2"), ids(merged).takeLast(2))
     }
 
     @Test fun aShortHeadIsTheWholeList() {
-        assertEquals(true, Api.LikedCache.reaches(listOf("a", "b").map(::song), listOf("z").map(::song)))
+        assertEquals(true, Api.LikedCache.reaches(listOf("a", "b").map(::song), listOf("z").map(::song), whole = true))
     }
 
     @Test fun aFullHeadReachesTheListOnlyThroughASongKnown() {
         val head = (1..50).map { song("n$it") }
-        assertEquals(true, Api.LikedCache.reaches(head, listOf(song("n50"), song("old"))))
+        assertEquals(true, Api.LikedCache.reaches(head, listOf(song("n50"), song("old")), whole = false))
         // More than a page of new likes: nothing links the head to the list known.
-        assertEquals(false, Api.LikedCache.reaches(head, listOf(song("old1"), song("old2"))))
+        assertEquals(false, Api.LikedCache.reaches(head, listOf(song("old1"), song("old2")), whole = false))
+    }
+
+    @Test fun anUnreadableSongInTheFirstPageKeepsTheOlderSongs() {
+        // 49 songs of a page of 50: more pages follow, so this is not the whole list.
+        val head = (1..49).map { song("n$it") }
+        val known = head + listOf(song("old1"), song("old2"))
+        assertEquals(true, Api.LikedCache.reaches(head, known, whole = false))
+        assertEquals(ids(known), ids(Api.LikedCache.merge(head, known, whole = false)))
+    }
+
+    @Test fun anEmptyFirstPageIsNotMerged() {
+        assertEquals(false, Api.LikedCache.reaches(emptyList(), listOf(song("a")), whole = false))
     }
 }

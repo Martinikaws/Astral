@@ -339,8 +339,9 @@ class ContextViewModel(
                 // The fuller list on screen (a refresh, a page kept on storage, or one opened a moment
                 // ago and kept in memory) stays until the new one is complete: the first page alone
                 // cut a long playlist short and lost the place in it, the list then growing back page
-                // by page (reported: the playlist one is in reloads and changes).
-                if (r is Response.Success && !r.data.complete &&
+                // by page (reported: the playlist one is in reloads and changes). It also stays when a
+                // part of the new one could not be read.
+                if (r is Response.Success && (!r.data.complete || r.data.cut) &&
                     (_page.value as? Response.Success)?.data?.let { it.uri == r.data.uri && it.tracks.size > r.data.tracks.size } == true) return@collect
                 _page.value = r
                 if (r is Response.Success) {
@@ -1052,7 +1053,7 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                         val busy = (downloadSummary ushr 32) != 0L
                         // A list downloaded as a whole stays in step with Spotify (new songs in, gone songs out).
                         val listKept = com.music.spotui.data.offline.OfflineCollections.isDownloaded(p.uri)
-                        LaunchedEffect(listKept, p.complete, p.tracks.size) { if (listKept && p.complete) com.music.spotui.data.offline.OfflineCollections.sync(p) }
+                        LaunchedEffect(listKept, p.complete, p.cut, p.tracks.size) { if (listKept && p.complete) com.music.spotui.data.offline.OfflineCollections.sync(p) }
                         if (onSpotify) com.music.spotui.ui.components.DownloadListButton(downloadedCount, ids.size, busy, kept = listKept, touch = com.music.spotui.ui.components.MinTouch) {
                             if (listKept) askRemoveDownloads = true
                             else {

@@ -120,7 +120,9 @@ object OfflineCollections {
         val ids = page.tracks.map { it.spotifyTrackId }.filter { it.isNotBlank() && !isEpisodeKey(it) }.toSet()
         // Marked downloaded only when the download can start (downloads on, a download extension).
         if (!OfflineDownloader.ready()) return
-        collections[page.uri] = OfflineCollection(page.uri, page.type, page.name, ids, System.currentTimeMillis(), quality?.name.orEmpty())
+        // Part of the list is missing: due again at the next refresh, which brings the rest.
+        val syncedAt = if (page.cut) 0L else System.currentTimeMillis()
+        collections[page.uri] = OfflineCollection(page.uri, page.type, page.name, ids, syncedAt, quality?.name.orEmpty())
         save()
         keepPage(page)
         OfflineDownloader.enqueue(page.tracks, quality)
@@ -142,7 +144,8 @@ object OfflineCollections {
 
     /**
      * The list's current songs (from a complete page): new ones are downloaded, those
-     * that left it are deleted unless something else keeps them.
+     * that left it are deleted unless something else keeps them. A page with a part missing
+     * only adds songs (see [ListSync]).
      */
     fun sync(page: ContextPageModel) {
         val c = collections[page.uri] ?: return
@@ -150,11 +153,12 @@ object OfflineCollections {
         // Episodes are never part of a downloaded list: they have their own queue and their
         // downloaded copies are kept by their own key, not by the list that shows them.
         val songs = page.tracks.filter { it.spotifyTrackId.isNotBlank() && !isEpisodeKey(it.spotifyTrackId) }
-        val ids = songs.map { it.spotifyTrackId }.toSet()
-        val gone = c.trackIds - ids
-        collections[page.uri] = c.copy(name = page.name, trackIds = ids, syncedAt = System.currentTimeMillis())
+        val step = ListSync.of(c.trackIds, songs.map { it.spotifyTrackId }.toSet(), page.cut)
+        val gone = step.gone
+        collections[page.uri] = c.copy(name = page.name, trackIds = step.kept, syncedAt = if (step.whole) System.currentTimeMillis() else c.syncedAt)
         save()
-        keepPage(page)
+        if (step.whole) keepPage(page)
+        else app.myspoti.host.android.Logbook.log("offline: part of a downloaded list was not read, its downloads stay")
         val missing = songs.filter { !OfflineStore.isDownloaded(it.spotifyTrackId) && OfflineStore.status[it.spotifyTrackId] == null }
         if (missing.isNotEmpty()) OfflineDownloader.enqueue(missing, com.music.spotui.data.preferences.DownloadQuality.saved(c.quality), auto = true)
         gone.filterNot { isKept(it) || isEpisodeKey(it) }.forEach { OfflineDownloader.remove(it) }
@@ -163,7 +167,7 @@ object OfflineCollections {
 
     /** The list's page as it is now, for opening it offline ([offlinePage]). */
     private fun keepPage(page: ContextPageModel) {
-        if (page.complete) com.music.spotui.data.api.ScreenCache.offlinePage(page.uri.substringAfterLast(':')).write(page)
+        if (page.complete && !page.cut) com.music.spotui.data.api.ScreenCache.offlinePage(page.uri.substringAfterLast(':')).write(page)
     }
 
     /**
