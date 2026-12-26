@@ -14,6 +14,7 @@ import app.myspoti.api.LocalFile
 import app.myspoti.api.MediaCard
 import app.myspoti.api.MediaKind
 import app.myspoti.api.MyspotiApi
+import app.myspoti.api.Page
 import app.myspoti.api.Playlist
 import app.myspoti.api.Track
 import app.myspoti.api.best
@@ -156,7 +157,7 @@ class Api constructor(
         withTimeoutOrNull(30_000) { api.ready.first { it } } != null
 
     /**
-     * For reads that go straight to Spotify over HTTP (search): ready as soon as a token is in hand,
+     * For reads that go straight to Spotify over HTTP: ready as soon as a token is in hand,
      * the one kept from the last launch included, without waiting for the page to load.
      */
     private suspend fun readyToRead(): Boolean =
@@ -415,9 +416,9 @@ class Api constructor(
     suspend fun getHomeFeed(facet: String = ""): Flow<Response<HomeFeedModel>> = flow {
         val cached = if (facet.isEmpty()) HomeCache.home ?: diskHome() else HomeCache.facets[facet]
         cached?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!ready()) { if (cached == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { if (cached == null) emit(Response.Error(notSignedIn())); return@flow }
         // Any facet Spotify offers: a top chip, or one opened beside it (Music > Following).
-        runCatching { api.home.feed(facet, itemsPerShelf = 20) }.fold(
+        runCatching { readWithRetry(api.ready.value, ::ready) { api.home.feed(facet, itemsPerShelf = 20) } }.fold(
             onSuccess = { feed ->
                 com.music.spotui.data.entity.HomeSubChips.learn(feed.chips)
                 val sections = feed.shelves.mapNotNull { shelf ->
@@ -429,7 +430,10 @@ class Api constructor(
                 if (facet.isEmpty()) { HomeCache.home = model; ScreenCache.home.write(model) } else HomeCache.facets[facet] = model
                 emit(Response.Success(model))
             },
-            onFailure = { Log.e("Api", "getHomeFeed failed", it); if (cached == null) emit(Response.Error(it.message ?: "error")) },
+            onFailure = {
+                if (it is CancellationException) throw it
+                Log.e("Api", "getHomeFeed failed", it); if (cached == null) emit(Response.Error(it.message ?: "error"))
+            },
         )
     }
 
@@ -686,13 +690,16 @@ class Api constructor(
     suspend fun getArtistOverview(artistName: String, knownArtistId: String = ""): Flow<Response<ArtistOverviewModel>> = flow {
         emit(Response.Loading())
         if (artistName.isBlank() && knownArtistId.isBlank()) { emit(Response.Success(ArtistOverviewModel(name = artistName))); return@flow }
-        if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
+        val other = knownArtistId.contains(':')
+        val signedIn = if (other) ready() else readyToRead()
+        if (!signedIn) { emit(Response.Error(notSignedIn())); return@flow }
         val uri = when {
             // An artist of another provider: its Spotify page when Spotify has the same name, else its own.
-            knownArtistId.contains(':') ->
+            other ->
                 runCatching { com.music.spotui.data.catalog.CatalogRuntime.spotifyArtistFor(knownArtistId) }.getOrNull()?.let { "spotify:artist:$it" } ?: knownArtistId
             knownArtistId.isNotBlank() -> "spotify:artist:$knownArtistId"
-            else -> runCatching { findArtist(artistName) }.getOrNull()?.uri
+            else -> runCatching { readWithRetry(api.ready.value, ::ready) { findArtist(artistName) } }
+                .getOrElse { if (it is CancellationException) throw it; null }?.uri
         }
         if (uri == null) { emit(Response.Error(context.getString(R.string.artist_not_found))); return@flow }
         // Shown again within a few minutes (back, the releases page, another tap): from memory,
@@ -701,20 +708,18 @@ class Api constructor(
             emit(Response.Success(cached))
             if (System.currentTimeMillis() - at < ArtistCache.FRESH_MS) return@flow
         }
-        val firstReleases = kotlinx.coroutines.coroutineScope {
-            // The discography's first page goes out with the page itself, not after it.
-            val releases = async { runCatching { api.catalog.discography(uri, 0, 50) }.getOrNull() }
-            val page = runCatching { api.catalog.artistPage(uri) }.getOrElse {
-                releases.cancel()
-                Log.e("Api", "getArtistOverview failed", it)
-                return@coroutineScope null
-            }
-            page to releases
-        } ?: run {
+        // A discography retry must not hold up the overview.
+        val flowScope = kotlinx.coroutines.CoroutineScope(currentCoroutineContext())
+        val releases = flowScope.async(Dispatchers.IO) {
+            runCatching { readWithRetry(api.ready.value, ::ready) { api.catalog.discography(uri, 0, 50) } }
+        }
+        val page = runCatching { readWithRetry(api.ready.value, ::ready) { api.catalog.artistPage(uri) } }.getOrElse {
+            releases.cancel()
+            if (it is CancellationException) throw it
+            Log.e("Api", "getArtistOverview failed", it)
             if (ArtistCache.map[uri] == null) emit(Response.Error(context.getString(R.string.page_load_failed)))
             return@flow
         }
-        val page = firstReleases.first
         val avatar = big(page.artist.images)
         val top = page.topTracks.map { t -> songOf(t.track).let { if (it.coverUri.isBlank()) it.copy(coverUri = avatar) else it } to t.playcount }
         SongPlayer.registerContext(top.map { it.first.url }, uri)
@@ -732,22 +737,21 @@ class Api constructor(
             appearsOn = page.appearsOn.map(::albumOf),
             relatedArtists = page.related.map(::artistOf),
         )
-        emit(Response.Success(model))
+        // Some collectors stop at the overview without awaiting the discography.
+        try { emit(Response.Success(model)) } catch (e: CancellationException) {
+            releases.cancel()
+            throw e
+        }
         ArtistCache.map[uri] = System.currentTimeMillis() to model
         // The overview carries only part of the discography: the whole list follows.
         // Every page of it (big artists have hundreds of singles), up to a sane cap.
         val all = runCatching {
-            val out = ArrayList<app.myspoti.api.Album>()
-            val first = firstReleases.second.await()
-            var offset: Int? = if (first != null) { out += first.items; first.nextOffset.takeIf { first.items.isNotEmpty() } } else 0
-            while (offset != null && out.size < DISCOGRAPHY_MAX) {
-                val next = api.catalog.discography(uri, offset, 50)
-                if (next.items.isEmpty()) break
-                out += next.items
-                offset = next.nextOffset
+            val first = releases.await().getOrElse {
+                if (it is CancellationException) throw it
+                api.catalog.discography(uri, 0, 50)
             }
-            out
-        }.getOrNull().orEmpty()
+            PagedFetch.inOrder(first, 50, limit = DISCOGRAPHY_MAX, fetch = { o -> api.catalog.discography(uri, o, 50) })
+        }.getOrElse { if (it is CancellationException) throw it; emptyList() }
         // Shown again when the discography adds releases or puts them in their real order (its dates are full ones).
         val merged = app.myspoti.api.Releases.newestFirst(page.popularReleases, all).map(::albumOf)
         if (merged != model.popularReleases) {
@@ -852,12 +856,12 @@ class Api constructor(
         )
         if (LikedCache.tracks == null) LikedCache.tracks = withContext(Dispatchers.IO) { ScreenCache.liked.read() }
         LikedCache.tracks?.let { emit(Response.Success(page(it, true))) } ?: emit(Response.Loading())
-        if (!ready()) { if (LikedCache.tracks == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { if (LikedCache.tracks == null) emit(Response.Error(notSignedIn())); return@flow }
         val known = LikedCache.tracks
         if (!full && known != null) {
             val at = withContext(Dispatchers.IO) { ScreenCache.likedFullAt() }
             if (at != null && System.currentTimeMillis() - at < LIKED_FULL_MS) {
-                val head = runCatching { likedHead() }.getOrElse { if (it is CancellationException) throw it; null }
+                val head = runCatching { readWithRetry(api.ready.value, ::ready) { likedHead() } }.getOrElse { if (it is CancellationException) throw it; null }
                 // The list shown stays when Spotify cannot be reached.
                 if (head == null) return@flow
                 // A head that does not reach the list known (more than a page of new likes) cannot be merged.
@@ -909,9 +913,11 @@ class Api constructor(
         api.library.likedTracks(0, 50).items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
 
     private suspend fun allLiked(onPage: suspend (List<SongsModel>) -> Unit): List<SongsModel> {
-        fun songs(p: app.myspoti.api.Page<app.myspoti.api.SavedTrack>) = p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
-        val first = api.library.likedTracks(0, LIKED_PAGE)
-        return PagedFetch.inOrder(songs(first), first.total, LIKED_PAGE, fetch = { o -> songs(api.library.likedTracks(o, LIKED_PAGE)) }, onBatch = onPage)
+        fun songs(p: Page<app.myspoti.api.SavedTrack>) = Page(
+            p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }, p.offset, p.total, p.nextOffset,
+        )
+        val first = readWithRetry(api.ready.value, ::ready) { api.library.likedTracks(0, LIKED_PAGE) }
+        return PagedFetch.inOrder(songs(first), LIKED_PAGE, fetch = { o -> songs(api.library.likedTracks(o, LIKED_PAGE)) }, onBatch = onPage)
     }
 
     /**
@@ -944,23 +950,18 @@ class Api constructor(
             SongPlayer.registerContext(saved.tracks.map { it.url }, uri)
             emit(Response.Success(saved))
         }
-        if (!ready()) { if (saved == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { if (saved == null) emit(Response.Error(notSignedIn())); return@flow }
         val (album, tracks) = runCatching {
             coroutineScope {
-                val a = async { api.catalog.album(uri) }
-                val t = async {
-                    val out = ArrayList<Track>()
-                    var offset = 0
-                    while (true) {
-                        val p = api.catalog.albumTracks(uri, offset, 50)
-                        out += p.items
-                        offset = p.nextOffset ?: break
-                    }
-                    out
-                }
-                a.await() to t.await()
+                val a = async { readWithRetry(api.ready.value, ::ready) { api.catalog.album(uri) } }
+                val first = readWithRetry(api.ready.value, ::ready) { api.catalog.albumTracks(uri, 0, 50) }
+                a.await() to PagedFetch.inOrder(first, 50, fetch = { o -> api.catalog.albumTracks(uri, o, 50) })
             }
-        }.getOrElse { if (saved == null) emit(Response.Error(context.getString(R.string.album_not_found))); return@flow }
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            if (saved == null) emit(Response.Error(context.getString(R.string.album_not_found)))
+            return@flow
+        }
         val songs = tracks.map { songOf(it).copy(album = album.name, coverUri = cover(album.images), albumId = albumId) }
         SongPlayer.registerContext(songs.map { it.url }, uri)
         val type = context.getString(when (album.type) {
@@ -1004,17 +1005,18 @@ class Api constructor(
      */
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
-        if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { emit(Response.Error(notSignedIn())); return@flow }
         val uri = "spotify:playlist:$playlistId"
         val fresh = if (force) null else PlaylistFresh.get(uri)
         // The first songs are asked for together with the playlist's details, not after them.
         val flowScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
         fun startFirstPage() = flowScope.async(Dispatchers.IO) {
-            runCatching { api.playlists.tracks(uri, 0, 100) }
+            runCatching { readWithRetry(api.ready.value, ::ready) { api.playlists.tracks(uri, 0, 100) } }
         }
         var firstPage = if (fresh == null) startFirstPage() else null
-        val pl = runCatching { api.playlists.playlist(uri) }.getOrElse {
+        val pl = runCatching { readWithRetry(api.ready.value, ::ready) { api.playlists.playlist(uri) } }.getOrElse {
             firstPage?.cancel()
+            if (it is CancellationException) throw it
             emit(Response.Error(context.getString(R.string.playlist_not_found))); return@flow
         }
         if (fresh != null && fresh.size != pl.trackCount) firstPage = startFirstPage()
@@ -1040,10 +1042,9 @@ class Api constructor(
         // playlist took about two minutes (tester report).
         val songs = ArrayList<SongsModel>()
         var failed = false
+        var totalsMatch = false
         fun publish(done: Boolean): Response<ContextPageModel> {
             SongPlayer.registerContext(songs.map { it.url }, uri)
-            // Kept before the emit: a collector that stops at the complete page ends the flow there.
-            if (done && !failed) PlaylistFresh.put(uri, songs.toList())
             val total = songs.sumOf { it.durationMs.toLong() }
             // The song count rides along with the duration ("1 h 2 min / 12 songs") so the two
             // numbers that grow together as pages arrive stay next to each other.
@@ -1054,26 +1055,38 @@ class Api constructor(
             val meta = listOf(saves, durationAndCount).filter { it.isNotBlank() }.joinToString(" • ")
             // A playlist without a cover of its own shows the mosaic of its songs' albums, as in the official app.
             val cover = header.coverUri.ifBlank { com.music.spotui.ui.components.mosaicCoverFor(songs.take(200).map { it.coverUri }) }
-            return Response.Success(header.copy(coverUri = cover, metaLine = meta, tracks = songs.toList(), complete = done))
+            val page = header.copy(coverUri = cover, metaLine = meta, tracks = songs.toList(), complete = done)
+            // Partial GraphQL data can look like a successful last page.
+            if (done && !failed && totalsMatch) {
+                PlaylistFresh.put(uri, page.tracks)
+                if (page.tracks.size in 1..PagePrefetch.MAX_TRACKS) {
+                    ScreenCache.page(playlistId).write(page)
+                    ScreenCache.prunePages(PagePrefetch.KEEP)
+                }
+            }
+            return Response.Success(page)
         }
         if (firstPage == null) {
             songs += fresh!!
             emit(publish(done = true))
             return@flow
         }
-        val first = firstPage.await().getOrElse { failed = true; null }
+        val first = firstPage.await().getOrElse { if (it is CancellationException) throw it; failed = true; null }
         if (first != null) {
+            totalsMatch = first.total == pl.trackCount
             songs += withDeviceFiles(first.items.map(::songOf))
             val offsets = generateSequence(first.nextOffset) { (it + PLAYLIST_PAGE).takeIf { n -> n < first.total } }.toList()
             emit(publish(done = offsets.isEmpty()))
             if (offsets.isNotEmpty()) {
                 val gate = kotlinx.coroutines.sync.Semaphore(PLAYLIST_PARALLEL)
                 coroutineScope {
-                    val jobs = offsets.map { o -> async(Dispatchers.IO) { gate.withPermit { runCatching { api.playlists.tracks(uri, o, PLAYLIST_PAGE) }.getOrNull() } } }
+                    // A list cut short here would also drop its missing songs from the downloads.
+                    val jobs = offsets.map { o -> async(Dispatchers.IO) { gate.withPermit { runCatching { readWithRetry(api.ready.value, ::ready) { api.playlists.tracks(uri, o, PLAYLIST_PAGE) } }.getOrNull() } } }
                     var lastEmit = System.currentTimeMillis()
                     for ((i, job) in jobs.withIndex()) {
                         val page = job.await()
                         if (page == null) { failed = true; jobs.drop(i + 1).forEach { it.cancel() }; break }
+                        if (page.total != first.total) totalsMatch = false
                         songs += withDeviceFiles(page.items.map(::songOf))
                         val last = i == jobs.lastIndex
                         if (last || System.currentTimeMillis() - lastEmit >= PLAYLIST_EMIT_MS) {
@@ -1110,10 +1123,9 @@ class Api constructor(
     }
 
     private suspend fun libraryLevel(folderUri: String?, filter: LibraryFilter = LibraryFilter.ALL): List<app.myspoti.api.LibraryItem> {
-        val first = api.library.items(filter = filter, folderUri = folderUri, offset = 0, limit = 50)
-        // 40 pages at most, as before (2,000 items); the rest four at a time instead of one by one.
-        return PagedFetch.inOrder(first.items, minOf(first.total, 40 * 50), 50,
-            fetch = { o -> api.library.items(filter = filter, folderUri = folderUri, offset = o, limit = 50).items })
+        val first = readWithRetry(api.ready.value, ::ready) { api.library.items(filter = filter, folderUri = folderUri, offset = 0, limit = 50) }
+        return PagedFetch.inOrder(first, 50, limit = 2_000,
+            fetch = { o -> api.library.items(filter = filter, folderUri = folderUri, offset = o, limit = 50) })
     }
 
     /** Flat library (Android Auto, pickers): Liked Songs, playlists, then albums. */
@@ -1134,20 +1146,26 @@ class Api constructor(
     suspend fun getLibraryRoot(): Flow<Response<List<LibraryEntry>>> = flow {
         if (HomeCache.libraryRoot == null) HomeCache.libraryRoot = withContext(Dispatchers.IO) { ScreenCache.libraryRoot.read() }
         HomeCache.libraryRoot?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!ready()) { if (HomeCache.libraryRoot == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { if (HomeCache.libraryRoot == null) emit(Response.Error(notSignedIn())); return@flow }
         runCatching { listOf(likedEntry()) + libraryLevel(null).mapNotNull(::entryOf) }.fold(
             onSuccess = { HomeCache.libraryRoot = it; ScreenCache.libraryRoot.write(it); PagePrefetch.schedule(it); emit(Response.Success(it)) },
-            onFailure = { Log.e("Api", "getLibraryRoot failed", it); if (HomeCache.libraryRoot == null) emit(Response.Error(it.message ?: "error")) },
+            onFailure = {
+                if (it is CancellationException) throw it
+                Log.e("Api", "getLibraryRoot failed", it); if (HomeCache.libraryRoot == null) emit(Response.Error(it.message ?: "error"))
+            },
         )
     }
 
     /** The folders and playlists inside one library folder. */
     suspend fun getLibraryFolder(folderUri: String): Flow<Response<List<LibraryEntry>>> = flow {
         HomeCache.folders[folderUri]?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!ready()) { if (HomeCache.folders[folderUri] == null) emit(Response.Error(notSignedIn())); return@flow }
+        if (!readyToRead()) { if (HomeCache.folders[folderUri] == null) emit(Response.Error(notSignedIn())); return@flow }
         runCatching { libraryLevel(folderUri).mapNotNull(::entryOf) }.fold(
             onSuccess = { HomeCache.folders[folderUri] = it; emit(Response.Success(it)) },
-            onFailure = { Log.e("Api", "getLibraryFolder failed", it); if (HomeCache.folders[folderUri] == null) emit(Response.Error(it.message ?: "error")) },
+            onFailure = {
+                if (it is CancellationException) throw it
+                Log.e("Api", "getLibraryFolder failed", it); if (HomeCache.folders[folderUri] == null) emit(Response.Error(it.message ?: "error"))
+            },
         )
     }
 

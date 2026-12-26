@@ -10,7 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.merge
 import java.util.Locale
 
 /**
@@ -92,13 +92,25 @@ object MyspotiRuntime {
         // Downloads and extension audio play outside the page and never ask this.
         // Chromium runs the page at full speed only while it is of use; else it throttles it as
         // a background tab (see WebPlayerHost.setUseful). A command wakes it on its own.
-        scope.launch {
-            kotlinx.coroutines.flow.combine(spotify.ready, spotify.player.state, spotify.player.adPlaying, spotify.player.playsElsewhere, host.loginRequired) { ready, s, ad, elsewhere, login ->
+        // The app attaches account audio once later in Application.onCreate, before the next main loop turn.
+        scope.launch(Dispatchers.Main) {
+            val player = spotify.player
+            var lastUseful: Boolean? = null
+            listOfNotNull(spotify.ready, player.state, player.adPlaying, player.playsElsewhere, host.loginRequired, player.audio?.now).merge().collect {
+                val ready = spotify.ready.value
+                val login = host.loginRequired.value
+                val ad = player.adPlaying.value
+                val elsewhere = player.playsElsewhere.value
+                val paused = player.state.value?.isPaused
                 // The native engine playing the account's songs: the page is their remote only, idle
                 // as when paused (it ran at full speed for the length of every engine play).
-                val engine = spotify.player.audio?.let { it.on && it.holdsPlayback } == true
-                !ready || login || ad || elsewhere || (s != null && !s.isPaused && !engine)
-            }.distinctUntilChanged().collect { host.setUseful(it) }
+                val engine = player.audio?.let { it.on && it.holdsPlayback } == true
+                val useful = !ready || login || ad || elsewhere || (paused == false && !engine)
+                if (useful == lastUseful) return@collect
+                lastUseful = useful
+                Logbook.log("page: useful=$useful ready=$ready login=$login ad=$ad elsewhere=$elsewhere paused=$paused engine=$engine")
+                host.setUseful(useful)
+            }
         }
         spotify.player.recoveryHeld = { host.licenseLimited() || host.loginRequired.value || !host.online.value }
         spotify.player.playbackHeld = { host.licenseLimited() }

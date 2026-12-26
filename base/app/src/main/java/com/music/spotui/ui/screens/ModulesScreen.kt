@@ -135,10 +135,13 @@ private enum class ParticleOverlay(val label: String) {
     Dust("Dust"),
 }
 
-private enum class VisualizerStyle(val label: String) {
+internal enum class VisualizerStyle(val label: String) {
     Ncs("NCS"),
     Spectrum("Spectrum"),
-    Waveform("Waveform"),
+    Waveform("Waveform");
+
+    // Retain the enum constant for saved-instance-state deserialization only.
+    fun forModules(): VisualizerStyle = if (this == Waveform) Ncs else this
 }
 
 private data class SyncBadgeState(
@@ -329,7 +332,8 @@ fun ModulesScreen(navController: NavHostController) {
     var activeModule by rememberSaveable { mutableStateOf(ModuleMode.BackMusic) }
     var waveMode by rememberSaveable { mutableStateOf(WaveMode.Both) }
     var particleOverlay by rememberSaveable { mutableStateOf(ParticleOverlay.Stars) }
-    var visualizerStyle by rememberSaveable { mutableStateOf(VisualizerStyle.Ncs) }
+    var savedVisualizerStyle by rememberSaveable { mutableStateOf(VisualizerStyle.Ncs) }
+    val visualizerStyle = savedVisualizerStyle.forModules()
 
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var customizeOpen by rememberSaveable { mutableStateOf(false) }
@@ -585,7 +589,7 @@ fun ModulesScreen(navController: NavHostController) {
                     customizeOpen = customizeOpen && !hideUiMode,
                     bottomClearance = bottomClearance,
                     onSelectStyle = {
-                        visualizerStyle = it
+                        savedVisualizerStyle = it.forModules()
                         bumpInteraction()
                     },
                     onTogglePlayPause = {
@@ -1351,7 +1355,7 @@ private fun VisualizerModule(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisualizerStyle.entries.forEach { item ->
+                    VisualizerStyle.entries.filterNot { it == VisualizerStyle.Waveform }.forEach { item ->
                         ModeChip(
                             label = item.label,
                             selected = item == style,

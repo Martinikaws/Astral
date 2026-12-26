@@ -148,6 +148,8 @@ import com.music.spotui.ui.screens.offlineDownloadSummary
 import com.music.spotui.ui.screens.rememberPlaylistDrag
 import com.music.spotui.ui.screens.TrackOrder
 import com.music.spotui.ui.screens.TrackSort
+import com.music.spotui.ui.screens.playlistView
+import com.music.spotui.di.LocalQueueOrder
 import com.music.spotui.ui.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
 
@@ -419,13 +421,15 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
         }
     }
     val rows = shown.first
+    val view = remember(p, rows, sort, find) { playlistView(p, rows, sort, find) }
+    val sameOrder = if (p.type == "playlist") view.canResume(np.contextUri, SongPlayer.playlistIdentity) else isThisContext
 
     // What the Play pill does: pause / resume this list, else start it (smart shuffle if it is on).
     fun onPlay() = when {
-        isThisContext && playing -> SongPlayer.pause()
-        isThisContext -> SongPlayer.play()
+        sameOrder && playing -> SongPlayer.pause()
+        sameOrder -> SongPlayer.play()
         p.tracks.isNotEmpty() && SmartShuffle.on.value == p.uri -> vm.playSmart(p, null)
-        p.tracks.isNotEmpty() -> vm.play(p, if (shuffle) p.tracks.random() else sort.apply(p.tracks).first(), sort)
+        rows.isNotEmpty() -> vm.play(p, view, if (com.music.spotui.di.AppShuffle.forStart(p.uri, shuffle)) rows.indices.random() else 0)
         else -> Unit
     }
     fun toggleSmart() {
@@ -434,19 +438,19 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
         } else if (smart) {
             SmartShuffle.on.value = null
         } else {
-            SmartShuffle.on.value = p.uri
+            SmartShuffle.enable(p.uri)
             Toast.makeText(context, context.getString(R.string.immersive_detail_smart_shuffle_on), Toast.LENGTH_SHORT).show()
         }
     }
     fun onShuffle() {
-        if (p.tracks.isEmpty()) return
+        if (rows.isEmpty()) return
         if (isThisContext) {
-            SmartShuffle.tap(p.uri, shuffle, playerVm::updateShuffleState)
+            SmartShuffle.tap(p.uri, com.music.spotui.di.AppShuffle.controlOn(shuffle), playerVm::updateShuffleState)
             return
         }
         if (smart) SmartShuffle.on.value = null
-        playerVm.updateShuffleState(true)
-        vm.play(p, p.tracks.random(), sort)
+        if (!com.music.spotui.di.AppShuffle.chooseForStart(p.uri)) playerVm.updateShuffleForExplicitStart(true)
+        vm.play(p, view, rows.indices.random())
     }
 
     val listState = rememberLazyListState()
@@ -490,7 +494,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
                     tint = { tintAnim.value },
                     sleeve = sleeve,
                     isLiked = isLiked,
-                    isThisContext = isThisContext,
+                    isThisContext = sameOrder,
                     playing = playing,
                     saved = SongPlayer.library[p.uri] ?: contextSaved,
                     smart = smart,
@@ -555,7 +559,10 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
                             current = song.id == currentSongId,
                             onClick = {
                                 dismissKeyboard()
-                                tapper.tap(song) { if (SmartShuffle.on.value == p.uri) vm.playSmart(p, song) else vm.play(p, song, sort) }
+                                tapper.tap(song) {
+                                    if (SmartShuffle.on.value == p.uri) vm.playSmart(p, song)
+                                    else vm.play(p, view, if (listed === rows) index else LocalQueueOrder.occurrence(rows, song))
+                                }
                             },
                             onMore = { menuSong = song },
                             trackNumber = if (numbered) index + 1 else null,

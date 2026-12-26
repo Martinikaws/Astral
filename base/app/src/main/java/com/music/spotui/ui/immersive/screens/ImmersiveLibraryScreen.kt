@@ -159,11 +159,13 @@ private val LibraryChipLabels = listOf(
 @Composable
 fun ImmersiveLibraryScreen(navController: NavController) {
     val vm: LibraryViewModel = viewModel()
-    val entries by vm.entries.collectAsState()
+    val providerEntries by vm.entries.collectAsState()
+    val entries = com.music.spotui.ui.components.visibleProviderLibrary(providerEntries)
     val account by vm.account.collectAsState()
-    val followedArtists by vm.followedArtists.collectAsState()
+    val spotifyArtists by vm.followedArtists.collectAsState()
+    val followedArtists = if (com.music.spotui.ui.components.showsSpotifyLibrary) spotifyArtists else emptyList()
     val showsLoad by vm.followedShows.collectAsState()
-    val followedShows = (showsLoad as? Response.Success)?.data.orEmpty()
+    val followedShows = if (com.music.spotui.ui.components.showsSpotifyLibrary) (showsLoad as? Response.Success)?.data.orEmpty() else emptyList()
     val context = LocalContext.current
     LaunchedEffect(Unit) { ProfileCache.ensure(context) }
 
@@ -260,21 +262,26 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val header: @Composable () -> Unit = {
-        LibraryHeader(
-            title = title,
-            gridView = gridView,
-            onToggleGrid = {
-                gridView = !gridView
-                setLibraryGridView(context, gridView)
-            },
-            onSort = { sorting = true },
-            searchActive = searchActive,
-            query = searchQuery,
-            onQuery = { searchQuery = it },
-            kind = kind,
-            onKind = { kind = LibraryChips.toggle(kind, it) },
-            onDownloads = { navController.navigate(Routes.Downloads.route) },
-        )
+        // A grid header sits inside one full-width Box. Give the source control and title
+        // a single vertical layout so that neither draws over the other in either mode.
+        Column {
+            com.music.spotui.ui.components.LibrarySourceControls(providerEntries)
+            LibraryHeader(
+                title = title,
+                gridView = gridView,
+                onToggleGrid = {
+                    gridView = !gridView
+                    setLibraryGridView(context, gridView)
+                },
+                onSort = { sorting = true },
+                searchActive = searchActive,
+                query = searchQuery,
+                onQuery = { searchQuery = it },
+                kind = kind,
+                onKind = { kind = LibraryChips.toggle(kind, it) },
+                onDownloads = { navController.navigate(Routes.Downloads.route) },
+            )
+        }
     }
     val avatar = (account as? Response.Success)?.data
 
@@ -932,7 +939,11 @@ private fun LibraryGrid(
 
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Fixed(com.music.spotui.ui.components.windowSize().columns(if (cupertino) 2 else 3, 170.dp)),
+        columns = if (cupertino) {
+            com.music.spotui.ui.immersive.cupertino.cupertinoLibraryGrid(
+                wide = com.music.spotui.ui.components.windowSize().large,
+            )
+        } else GridCells.Fixed(com.music.spotui.ui.components.windowSize().columns(3, 170.dp)),
         modifier = Modifier.fillMaxSize().immersiveHazeSource().immersiveChromeScroll(),
         contentPadding = PaddingValues(
             start = Immersive.Gutter, end = Immersive.Gutter,

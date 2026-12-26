@@ -511,7 +511,10 @@ fun QueueSheet(contextName: String, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 QueueAction(Icons.Default.Shuffle, stringResource(R.string.play_mode_item_shuffle_title), shuffle, Modifier.weight(1f)) {
-                    SongPlayer.setShuffle(!shuffle); state.shuffle.value = !shuffle
+                    val deferred = com.music.spotui.di.AppShuffle.canDefer()
+                    val desired = !com.music.spotui.di.AppShuffle.controlOn(shuffle)
+                    SongPlayer.setShuffle(desired)
+                    if (!deferred) state.shuffle.value = desired
                 }
                 val mode = SongPlayer.repeatMode.value
                 QueueAction(when (mode) { 2 -> Icons.Default.RepeatOne; 3 -> RepeatIcons.once; else -> Icons.Default.Repeat }, stringResource(R.string.np_content_desc_repeat), mode != 0, Modifier.weight(1f)) {

@@ -137,6 +137,17 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
      * pick a song): the UI says so.
      */
     val refused: kotlinx.coroutines.flow.SharedFlow<Unit> = _refused
+    // Keep the exact page instance so a delayed refusal cannot dismiss a newer pick of the same URI.
+    private val _orderedRefusal = kotlinx.coroutines.flow.MutableSharedFlow<List<Uri>>(extraBufferCapacity = 1)
+    val orderedRefusal: kotlinx.coroutines.flow.SharedFlow<List<Uri>> = _orderedRefusal
+
+    /** A refused or replaced page cannot be used to restart a later song in this context. */
+    fun discardOrder(page: List<Uri>) {
+        if (lastOrder?.second !== page) return
+        lastOrder = null
+        lastIndex = null
+        lastPlayRefusable = false
+    }
     /** When each kind of command (play, seek_to, transfer...) was last refused. */
     private val refusedKinds = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** The page was reloaded once this session for an account refused everything. */
@@ -1025,6 +1036,18 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         // while its state may well say "playing". Not a refusal if the user paused, an ad is on or
         // another device plays.
         if (late && (pausedByUser || _adPlaying.value || remoteActive)) return
+        // An indexed pick in an explicit page is one ordered request. Restarting the context,
+        // transferring playback or asking for shuffle would change what the user selected.
+        val pick = lastPlay
+        val page = lastOrder?.takeIf { it.first == pick?.first }?.second
+        if (pick != null && page != null && lastIndex != null &&
+            now - pick.third <= (if (late) LATE_REFUSED_WINDOW_MS else REFUSED_WINDOW_MS)) {
+            if (lastPlayRefusable && (kind == null || kind == "play")) {
+                discardOrder(page)
+                _orderedRefusal.tryEmit(page)
+            }
+            return
+        }
         // Reported (402 on free accounts in some countries): play, seek, shuffle and transfer all
         // refused from the first command of a session, after the host already sent each one again
         // another way (see RelayRoutes). Two kinds refused: playing the list, transferring and
@@ -1778,13 +1801,22 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
             userMoveAt = clock()
             // It could not play (it did not start, the licence was refused): the page plays, as before it existed.
             // The shuffle goes with the play: a set_shuffling sent just before was undone by it.
-            val shuffle = shuffleChosen ?: _state.value?.shuffle
+            // An explicit ordered page with its own start index was picked with shuffle off.
+            val ordered = order != null && index != null
+            val shuffle = if (ordered) false else shuffleChosen ?: _state.value?.shuffle
             val played = runCatching { a.play(contextUri, trackUri, index, positionMs, order, shuffle) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
+                    if (ordered && it is app.myspoti.engine.EngineException.HttpStatus && it.status in 400..499) throw it
                     bridge.logger?.invoke("play outside the page failed (${it.message}): the page plays")
                 }
-            if (played.isSuccess) return
+            if (played.isSuccess) {
+                lastOrder = order?.let { contextUri to it }
+                lastIndex = index
+                lastPlay = Triple(contextUri, trackUri, clock())
+                lastPlayRefusable = false
+                return
+            }
             if (!bridge.ready.value) withTimeoutOrNull(12_000L) { bridge.ready.first { it } }
         }
         playAsked(contextUri, trackUri, index, positionMs, order, origin = if (mirroring) "mirror" else "user")

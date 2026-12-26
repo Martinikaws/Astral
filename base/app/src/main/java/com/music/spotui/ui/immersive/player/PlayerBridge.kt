@@ -214,7 +214,8 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
             previous = { SongPlayer.previous() },
             seekTo = { SongPlayer.seekTo(it) },
             toggleShuffle = {
-                SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri, vm.shuffleState.value, vm::updateShuffleState)
+                SmartShuffle.tap(SongPlayer.nowPlaying.value.contextUri,
+                    com.music.spotui.di.AppShuffle.controlOn(vm.shuffleState.value), vm::updateShuffleState)
             },
             // toggleForPlayer checks what is playing at press time; this builder runs once per screen.
             toggleSmartShuffle = { SmartShuffle.toggleForPlayer(context) },

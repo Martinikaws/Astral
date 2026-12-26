@@ -19,10 +19,8 @@ package com.music.spotui.ui.immersive.squared
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,22 +89,26 @@ fun SquaredArtwork(
         if (model != null) {
             var arrived by remember(model) { mutableStateOf(false) }
             var failed by remember(model) { mutableStateOf(false) }
-            val appear by animateFloatAsState(
-                targetValue = if (arrived || crossfadeMs <= 0) 1f else 0f,
-                animationSpec = if (crossfadeMs <= 0) snap() else tween(crossfadeMs),
-                label = "artwork",
-            )
+            var fromMemory by remember(model) { mutableStateOf(false) }
             if (fallback && failed) GeneratedCover(title, corner)
-            if (fallback && !arrived && !failed) {
-                Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.07f)))
-            }
+            // Glide can deliver a memory hit between composition and the first draw.
+            val placeholder = if (fallback && !arrived && !failed) {
+                val color = Ink.copy(alpha = 0.07f)
+                Modifier.drawBehind { if (!arrived) drawRect(color) }
+            } else Modifier
+            val fade = if (crossfadeMs > 0 && !fromMemory) {
+                val appear by animateFloatAsState(
+                    targetValue = if (arrived) 1f else 0f,
+                    animationSpec = tween(crossfadeMs),
+                    label = "artwork",
+                )
+                Modifier.graphicsLayer { alpha = if (fromMemory) 1f else appear }
+            } else Modifier
             GlideImage(
                 model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (crossfadeMs > 0) Modifier.graphicsLayer { alpha = appear } else Modifier),
+                modifier = Modifier.fillMaxSize().then(placeholder).then(fade),
             ) { request ->
                 request.addListener(
                     object : RequestListener<android.graphics.drawable.Drawable> {
@@ -115,6 +118,7 @@ fun SquaredArtwork(
                         }
 
                         override fun onResourceReady(resource: android.graphics.drawable.Drawable, model: Any, target: Target<android.graphics.drawable.Drawable>?, dataSource: DataSource, isFirstResource: Boolean): Boolean {
+                            fromMemory = dataSource == DataSource.MEMORY_CACHE
                             arrived = true
                             failed = false
                             return false
@@ -144,7 +148,8 @@ const val ARTWORK_APPEAR_MS = 220
 internal fun squaredSmallBitmap(context: Context, url: String, size: Int = 96): Bitmap? =
     runCatching {
         val model = spotifyImageUrl(url) ?: url
-        Glide.with(context.applicationContext).asBitmap().load(model).override(size, size).submit(size, size).get()
+        Glide.with(context.applicationContext).asBitmap().load(model).override(size, size)
+            .disallowHardwareConfig().submit(size, size).get()
     }.getOrNull()
 
 /**

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="official_youtube_owned_playlists">Owned YouTube playlists</string>
+    <string name="official_youtube_players_scope">Read-only list of playlists you own on YouTube. Saved playlists from others and the full YouTube Music library are not available here.</string>
+    <string name="official_youtube_library_setup">Setup required. This build is not configured for official YouTube account access.</string>
+    <string name="official_youtube_library_disconnected">Connect YouTube to view the playlists you own.</string>
+    <string name="official_youtube_library_connect">Connect YouTube (read-only)</string>
+    <string name="official_youtube_library_loading">Loading from YouTube…</string>
+    <string name="official_youtube_library_quota">YouTube’s request limit was reached. Try again later.</string>
+    <string name="official_youtube_library_unavailable">YouTube playlists could not be loaded.</string>
+    <string name="official_youtube_library_retry">Try again</string>
+    <string name="official_youtube_library_empty">No visible owned YouTube playlists.</string>
+    <string name="official_youtube_playlist_untitled">Untitled playlist</string>
+    <string name="official_youtube_playlist_close">Back to playlists</string>
+    <string name="official_youtube_playlist_empty">No playlist items to display.</string>
+    <string name="official_youtube_item_unavailable">Video unavailable</string>
+    <string name="official_youtube_authorizing">Waiting for Google authorization…</string>
+    <string name="official_youtube_authorization_unavailable">YouTube account access was not granted.</string>
+    <string name="official_youtube_attribution">Source: YouTube</string>
+    <string name="official_youtube_disconnect">Disconnect YouTube on this device</string>
+    <string name="official_youtube_manage_permissions">Manage access in Google Account</string>
+</resources>

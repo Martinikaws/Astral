@@ -35,9 +35,20 @@ class SquaredPrefs private constructor(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_ANIMATED_COVERS, on).apply()
     }
 
+    private val _lyricsControls = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_CONTROLS, false))
+
+    /** Whether the seek bar, shuffle and repeat stay when the lyrics take the whole screen. Off by default. */
+    val lyricsControls: StateFlow<Boolean> = _lyricsControls.asStateFlow()
+
+    fun setLyricsControls(on: Boolean) {
+        _lyricsControls.value = on
+        prefs.edit().putBoolean(KEY_LYRICS_CONTROLS, on).apply()
+    }
+
     companion object {
         private const val KEY_LYRICS_STYLE = "lyrics_style"
         private const val KEY_ANIMATED_COVERS = "animated_covers"
+        private const val KEY_LYRICS_CONTROLS = "lyrics_controls"
 
         @Volatile
         private var instance: SquaredPrefs? = null

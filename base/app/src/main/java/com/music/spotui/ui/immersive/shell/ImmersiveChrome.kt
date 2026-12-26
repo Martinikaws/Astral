@@ -38,7 +38,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
@@ -50,6 +49,7 @@ import app.myspoti.engine.R
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.immersive.motion.ImmersiveMotion
 import com.music.spotui.ui.look.rememberReduceMotion
+import com.music.spotui.ui.look.themeIcon
 import com.music.spotui.ui.navigation.Routes
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -151,6 +151,7 @@ private val CHROME_GAP = 8.dp
 private val MINI_MARGIN = 14.dp
 /** Large windows: the mini player beside the tab bar, never wider than this. */
 private val LargeMiniPlayerWidth = 560.dp
+
 /** ...and never narrower than this while there is room: under it the title shows a word or two. */
 private val MIN_ROW_MINI_PLAYER = 360.dp
 private val TAB_INSET = Immersive.Gutter - MINI_MARGIN
@@ -210,7 +211,10 @@ fun ImmersiveBottomChrome(
     }
     val chrome = LocalImmersiveChrome.current
     val reduceMotion = rememberReduceMotion()
-    val minimized = chrome?.minimized == true
+    val cupertino = com.music.spotui.ui.look.LocalLook.current ==
+        com.music.spotui.data.preferences.Look.CUPERTINO
+    // Keep the dedicated Search destination directly reachable in Cupertino.
+    val minimized = com.music.spotui.ui.immersive.cupertino.shouldMinimizeImmersiveChrome(chrome?.minimized == true, cupertino)
 
     // A new page starts at its top, with everything showing.
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -307,7 +311,7 @@ private fun MinimizedTabPill(selectedTab: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(item.icon),
+            painter = themeIcon(item.icon),
             contentDescription = stringResource(R.string.immersive_expand_tab_bar),
             tint = Immersive.Accent,
             modifier = Modifier.size(25.dp),

@@ -48,10 +48,10 @@
 
 package com.music.spotui.ui.immersive.shell
 
+import android.os.Build
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -101,6 +101,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.music.spotui.data.preferences.Look
+import com.music.spotui.ui.look.LocalLook
 import kotlin.math.roundToInt
 
 /** Hoisted so the default is one stable lambda rather than a new one per call. */
@@ -234,7 +236,15 @@ private fun ExpandedTabs(
     pill.reduceMotion = reduceMotion
     // With Liquid Glass on, the lifted pill is a lens refracting the bar's glass and its tabs
     // (recorded below); without it, the plain lifted pill carries the whole motion.
-    val page = LocalImmersiveBackdrop.current
+    // Glassify's bar is frosted and has no Liquid Glass switch: its lens reads the frost's recording.
+    val page = LocalImmersiveBackdrop.current ?: if (
+        LocalLook.current == Look.GLASSIFY &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    ) {
+        LocalImmersiveFrostPage.current
+    } else {
+        null
+    }
     val glassPill = page != null
     val barGlass = if (glassPill) rememberLayerBackdrop() else null
     val tabRow = if (glassPill) rememberLayerBackdrop() else null

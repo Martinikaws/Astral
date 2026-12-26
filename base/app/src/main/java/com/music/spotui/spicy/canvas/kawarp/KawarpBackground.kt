@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -357,14 +358,18 @@ fun KawarpBackground(
     }
 
     val isPlayingUpdated by rememberUpdatedState(isPlaying)
+    val hostView = LocalView.current
     LaunchedEffect(animate, stillChanges) {
+        val playingSteps = ((hostView.display?.refreshRate ?: 60f) / PLAYING_FPS).roundToInt().coerceAtLeast(1)
         var last = 0L
         // Still (low performance mode): frames only while a new cover fades in.
         while (animate || engine.blendFactor(System.currentTimeMillis()) < 1f) {
             // Paused, once slowed to a tenth of the speed, 20 frames a second look the same.
             val settled = if (latestMotion != null) motionClock.play < PLAY_SETTLED else engine.currentAnimationSpeed < PAUSED_SPEED_SETTLED
-            if (!isPlayingUpdated && settled &&
-                engine.blendFactor(System.currentTimeMillis()) >= 1f) delay(PAUSED_FRAME_MS)
+            val fading = engine.blendFactor(System.currentTimeMillis()) < 1f
+            val limited = animate && isPlayingUpdated && !fading && last != 0L
+            if (!isPlayingUpdated && settled && !fading) delay(PAUSED_FRAME_MS)
+            if (limited) delay(1000L / PLAYING_FPS - 4L)
             withFrameNanos { now ->
                 val source = latestMotion
                 val dt = if (last != 0L) (now - last) / 1_000_000_000f else 0f
@@ -375,7 +380,11 @@ fun KawarpBackground(
                 } else {
                     if (motionDriving) { engine.seedTime(motionClock.time); motionDriving = false }
                     engine.targetAnimationSpeed = if (isPlayingUpdated) 1f else 0.1f
-                    if (last != 0L) engine.tick(dt)
+                    if (last != 0L) {
+                        // The plain engine eases speed per display frame, including the ones we skip drawing.
+                        val steps = if (limited && isPlayingUpdated) playingSteps else 1
+                        repeat(steps) { engine.tick(dt / steps) }
+                    }
                 }
                 last = now
                 frameTick = now // invalidate the Canvas
@@ -486,6 +495,7 @@ private fun argbToFloatsUpsideDown(ints: IntArray, width: Int, height: Int): Flo
 internal const val CANVAS_WIDTH = 300
 internal const val CANVAS_HEIGHT = 150
 
+private const val PLAYING_FPS = 30
 /** Paused, the background redraws about this often (20 fps). */
 private const val PAUSED_FRAME_MS = 50L
 /** The paused speed (0.1) counts as reached below this. */

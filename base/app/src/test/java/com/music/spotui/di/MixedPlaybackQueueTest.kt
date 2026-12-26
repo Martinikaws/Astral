@@ -41,6 +41,15 @@ class MixedPlaybackQueueTest {
         assertEquals(PlaybackRoute.Spotify(spotifyId), queue.current.route)
     }
 
+    @Test fun mixedPlaylistStartPreservesASelectedDuplicateOccurrence() {
+        val songs = listOf(spotify, youtube, spotify.copy(rowUid = "later"), nextSpotify)
+        val route = PlaybackRoute.forSong(spotify)
+        val selection = mixedStartIndex(songs, route, preferredIndex = 2)
+        assertEquals(2, selection)
+        assertEquals("later", MixedPlaybackQueue(songs, selection).current.song.rowUid)
+        assertEquals(0, mixedStartIndex(songs, route, preferredIndex = 1))
+    }
+
     @Test fun queueRoundTripPreservesCurrentYouTubeItemAndSpotifyNeighbours() {
         val queue = MixedPlaybackQueue(listOf(spotify, youtube), 1)
         assertEquals(1, queue.enqueue(listOf(nextSpotify), next = true))

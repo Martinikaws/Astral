@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.SearchResults
+import com.music.spotui.data.entity.SourceDecision
+import com.music.spotui.data.preferences.SourceSettings
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.preferences.YouTubeSearchPref
 import com.music.spotui.di.CurrentSongState
@@ -24,6 +26,22 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** A rejected result is routed only for its notice; no radio or optimistic UI is started. */
+internal fun dispatchSearchResult(
+    decision: SourceDecision,
+    request: () -> Unit,
+    startRadio: () -> Unit,
+    updateNowPlaying: () -> Unit,
+) {
+    if (decision != SourceDecision.EXISTING_PLAYBACK) {
+        request()
+        return
+    }
+    startRadio()
+    request()
+    updateNowPlaying()
+}
 
 class SearchViewModel constructor(private val repository: AppRepository = Graph.repository, private val currentSongState: CurrentSongState = Graph.currentSongState) : ViewModel() {
 
@@ -92,9 +110,12 @@ class SearchViewModel constructor(private val repository: AppRepository = Graph.
             SongPlayer.playSong(song.url, context, songs = songs.takeIf { song in it } ?: listOf(song), alone = true)
             return
         }
-        startRadioFromSong(song)
-        SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true)
-        updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
+        dispatchSearchResult(
+            decision = SourceSettings.playback.decisionForRequest(song.url),
+            request = { SongPlayer.playSong(song.url, context, songs = listOf(song), alone = true) },
+            startRadio = { startRadioFromSong(song) },
+            updateNowPlaying = { updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album) },
+        )
     }
 
     fun updateSongState(coverUri: String, title: String, singer: String, playingState: Boolean, songId : Int, songIndex : Int = 0, album : String = "") {

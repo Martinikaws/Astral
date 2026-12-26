@@ -93,10 +93,20 @@ fun App() {
     val shareTarget by com.music.spotui.ui.components.SpotifyCode.request.collectAsState()
     shareTarget?.let { t -> com.music.spotui.ui.components.SpotifyCodeSheet(t) { com.music.spotui.ui.components.SpotifyCode.request.value = null } }
 
-    // The unified 5-Look selector switches the shell live. The nav host keeps one place in the
+    // The Look selector switches the shell live. The nav host keeps one place in the
     // tree in all looks, so a switch keeps the back stack, the pages' state and the playback.
-    val look = com.music.spotui.ui.look.LocalLook.current
-    val immersive = com.music.spotui.ui.navigation.isImmersive()
+    // Each part of the shell can be drawn in a look of its own (Settings > Display > Customize theme).
+    val look = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.TAB_BAR)
+    val miniLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.MINI_PLAYER)
+    val playerLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.PLAYER)
+    val colors = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
+    // The tab bar floats over the pages, or is a bar (a rail) of its own.
+    val floating = look.isImmersive()
+    val immersive = com.music.spotui.data.preferences.ThemeParts.anyImmersive
+    if (com.music.spotui.data.preferences.ThemeParts.anySquared) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(Unit) { com.music.spotui.ui.immersive.squared.SquaredCatalog.attach(context) }
+    }
     val haze = com.music.spotui.ui.immersive.shell.rememberImmersiveHazeState()
     // Liquid Glass & LiquidMusic Glass Mode:
     // IMMERSIVE, LIQUID_MUSIC and CUPERTINO wire LayerBackdrop + Lens refraction (when liquidGlassRefraction == true
@@ -108,15 +118,18 @@ fun App() {
     val baseLiquidGlass = com.music.spotui.ui.immersive.shell.rememberLiquidGlassActive()
     val liquidAvailable = com.music.spotui.ui.immersive.shell.liquidGlassAvailability() ==
         com.music.spotui.ui.immersive.shell.LiquidGlassAvailability.AVAILABLE
-    val liquidGlass = when (look) {
+    // The glass is one for the whole app: the first glass look among the bar, the mini player and the player sets it.
+    val glassLook = listOf(look, miniLook, playerLook).firstOrNull { it.isImmersive() && it != com.music.spotui.data.preferences.Look.SQUARED } ?: look
+    val liquidGlass = when (glassLook) {
         com.music.spotui.data.preferences.Look.LIQUID_MUSIC, com.music.spotui.data.preferences.Look.CUPERTINO, com.music.spotui.data.preferences.Look.SQUARED -> liquidRefraction && liquidAvailable
-        com.music.spotui.data.preferences.Look.IMMERSIVE -> baseLiquidGlass
+        com.music.spotui.data.preferences.Look.IMMERSIVE -> liquidAvailable && (baseLiquidGlass || liquidRefraction)
+        com.music.spotui.data.preferences.Look.REVERA -> baseLiquidGlass
         else -> false
     }
     val frostPage = immersive && !liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     // Interactive & Glassify dynamic cover accent extraction (contrast-adjusted against dark surfaces).
-    DynamicCoverAccentEffect(look)
+    DynamicCoverAccentEffect(colors)
 
     // The floating chrome's fold (iOS 26): pages scroll it through immersiveChromeScroll().
     val chrome = com.music.spotui.ui.immersive.shell.rememberImmersiveChromeState()
@@ -125,7 +138,7 @@ fun App() {
         com.music.spotui.ui.immersive.shell.LocalImmersiveHaze provides if (immersive) haze else null,
         com.music.spotui.ui.immersive.shell.LocalImmersiveBackdrop provides if (liquidGlass) glassPage else null,
         com.music.spotui.ui.immersive.shell.LocalImmersiveFrostPage provides if (frostPage) glassPage else null,
-        com.music.spotui.ui.immersive.shell.LocalImmersiveChrome provides if (immersive) chrome else null,
+        com.music.spotui.ui.immersive.shell.LocalImmersiveChrome provides if (floating) chrome else null,
     ) {
     // Large windows (tablets, foldables, DeX) and a phone on its side: Classic's tabs in a rail at
     // the side (at the bottom they took a third of a landscape phone's height); Immersive lays out
@@ -140,21 +153,22 @@ fun App() {
         starryActive -> androidx.compose.ui.graphics.Color.Transparent
         // Glassify's page is transparent (the ambient shows through): the root keeps its opaque base.
         immersive -> com.music.spotui.ui.immersive.Immersive.Page.takeIf { it != androidx.compose.ui.graphics.Color.Transparent }
-            ?: com.music.spotui.ui.immersive.lookTokens(look).page
+            ?: com.music.spotui.ui.immersive.lookTokens(colors).page
         else -> com.music.spotui.ui.theme.AppBackground
     }
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxSize().then(if (rootFill == androidx.compose.ui.graphics.Color.Transparent) Modifier else Modifier.background(rootFill)),
     ) {
       com.music.spotui.ui.components.StarryNightBackdrop(Modifier.fillMaxSize())
-      if (look == com.music.spotui.data.preferences.Look.GLASSIFY && !oled && extBg == null) {
+      if (immersive && colors == com.music.spotui.data.preferences.Look.GLASSIFY && !oled && extBg == null) {
           GlassifyAmbientBackdrop(starryActive = starryActive, modifier = Modifier.fillMaxSize())
       }
+      com.music.spotui.ui.look.ProvidePartLook(com.music.spotui.data.preferences.ThemePart.TAB_BAR) {
       androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
         // Before the Scaffold, in a group of its own: the nav host keeps its place when the
         // window grows or shrinks past the threshold (back stack and pages kept).
-        if (rail && !immersive) com.music.spotui.ui.navigation.MainNavigationRail(navController)
-        else if (immersive && look != com.music.spotui.data.preferences.Look.SQUARED && com.music.spotui.ui.components.windowSize().sideNavigation) {
+        if (rail && !floating) com.music.spotui.ui.navigation.MainNavigationRail(navController)
+        else if (floating && look != com.music.spotui.data.preferences.Look.SQUARED && com.music.spotui.ui.components.windowSize().sideNavigation) {
             // Cupertino: the wide iPad-style sidebar of rows; the others a narrow glass panel of tabs.
             if (look == com.music.spotui.data.preferences.Look.CUPERTINO) com.music.spotui.ui.immersive.cupertino.CupertinoSideBar(navController)
             else com.music.spotui.ui.immersive.shell.ImmersiveSideBar(navController)
@@ -175,22 +189,21 @@ fun App() {
                 modifier = Modifier.fillMaxSize(),
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 bottomBar = {
-                    if (!immersive) MainBottomNavigation(navController)
+                    if (!floating) MainBottomNavigation(navController)
                 }
             ) {
                 MyNavHost(navHostController = navController)
             }
-            if (immersive) com.music.spotui.ui.immersive.shell.ImmersiveBottomChrome(
+            if (floating) com.music.spotui.ui.immersive.shell.ImmersiveBottomChrome(
                 navController,
-                miniPlayer = { m -> com.music.spotui.ui.immersive.player.ImmersiveMiniPlayer(m) },
+                miniPlayer = { m -> com.music.spotui.ui.look.ThemedMiniPlayer(navController, m) },
                 modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
             )
         }
       }
-        if (look == com.music.spotui.data.preferences.Look.SQUARED) Unit
-        else if (immersive) com.music.spotui.ui.immersive.player.ImmersivePlayerOverlay(navController)
+      }
         // Over the pages and the bottom bar: pulling it down shows them, already in place.
-        else com.music.spotui.ui.navigation.PlayerOverlay(navController)
+        com.music.spotui.ui.look.ThemedPlayerOverlay(navController)
         // "Not interested" and its Undo, over the pages and the players.
         com.music.spotui.ui.components.HiddenSongUndo()
         // A sponsor read skipped in a podcast (SponsorBlock), and its Undo.
@@ -247,7 +260,7 @@ private fun DynamicCoverAccentEffect(look: com.music.spotui.data.preferences.Loo
         } else {
             val requestedCover = coverUri
             com.music.spotui.ui.theme.extractContrastCoverAccent(appContext, requestedCover) { extracted ->
-                val activeLook = com.music.spotui.data.preferences.LookPref.look
+                val activeLook = com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS)
                 if (com.music.spotui.di.Graph.currentSongState.coverUri.value == requestedCover &&
                     com.music.spotui.ui.theme.lookFollowsCover(activeLook)
                 ) {

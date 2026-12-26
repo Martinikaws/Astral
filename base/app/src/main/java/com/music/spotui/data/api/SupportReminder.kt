@@ -10,7 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.music.spotui.data.preferences.Look
-import com.music.spotui.data.preferences.LookPref
+import com.music.spotui.data.preferences.ThemePart
+import com.music.spotui.data.preferences.ThemeParts
 
 /**
  * Donations and their thank-yous. Reminders: a day after first use, then every 8 to 12 days
@@ -76,7 +77,8 @@ object SupportReminder {
     fun honoursChosenAccent(look: Look): Boolean = look != Look.SPOTIFUSION && look != Look.GLASSIFY
 
     /** The Looks with an accent of their own (LiquidMusic and Cupertino red, Starry Night gold) that a chosen one only overrides. */
-    fun hasLookDefaultAccent(look: Look): Boolean = look == Look.LIQUID_MUSIC || look == Look.STARRY_NIGHT || look == Look.CUPERTINO || look == Look.SQUARED
+    fun hasLookDefaultAccent(look: Look): Boolean = look == Look.LIQUID_MUSIC || look == Look.STARRY_NIGHT || look == Look.CUPERTINO || look == Look.SQUARED ||
+        look == Look.REVERA
 
     /** Whether the Look's own accent is showing, i.e. [setAccent] never picked one (or [clearAccent] dropped it). */
     fun usesLookDefaultAccent(look: Look): Boolean = hasLookDefaultAccent(look) && !immersiveAccentChosen
@@ -89,7 +91,7 @@ object SupportReminder {
     }
 
     /** The colour the active look uses for its accent (Spotify green unless another was chosen in Settings). */
-    val accentColor: Color get() = accentOf(LookPref.look).color
+    val accentColor: Color get() = accentOf(ThemeParts.look(ThemePart.COLORS)).color
 
     /** When the next reminder is due. */
     fun nextAt(firstSeen: Long, lastShown: Long, level: Level, supportedAt: Long): Long = when (level) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
@@ -28,6 +29,7 @@ private val DockMargin = 16.dp
 // Allow 80 dp per destination, including room for localized labels and the tab pill's padding.
 private val MinSplitTabsWidth = 240.dp
 internal val StackedTabletPlayerMaxWidth = 640.dp
+internal val SquaredTabletContentMaxWidth = 1200.dp
 
 private fun splitTabsWidth(availableWidth: Dp): Dp = (availableWidth - DockGap) * 0.4f
 
@@ -39,7 +41,7 @@ internal fun Density.tabletDockClearance(
     hasPlayer: Boolean,
 ): Dp {
     // Match the dock's padding rounding so both use the same split cutoff.
-    val availableWidth = (windowWidthPx - 2 * DockMargin.roundToPx() -
+    val availableWidth = (windowWidthPx.coerceAtMost(SquaredTabletContentMaxWidth.roundToPx()) - 2 * DockMargin.roundToPx() -
         navigationPadding.calculateLeftPadding(layoutDirection).roundToPx() -
         navigationPadding.calculateRightPadding(layoutDirection).roundToPx()).coerceAtLeast(0).toDp()
     val tabsHeightPx = tabsHeight.roundToPx()
@@ -62,6 +64,9 @@ internal fun SquaredTabletDock(
 ) {
     BoxWithConstraints(
         modifier = modifier
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = SquaredTabletContentMaxWidth)
             .fillMaxWidth()
             .padding(navigationPadding)
             .padding(start = DockMargin, end = DockMargin, bottom = DockGap),

@@ -10,7 +10,15 @@ class LocalPlayPlanTest {
         LocalPlayPlan.localIds(ordered, picked, complete, offline, saver) { it in have }
 
     @Test fun onlineFullyDownloadedListPlaysLocally() =
-        assertEquals(listOf("c", "a", "b"), plan(listOf("c", "a", "b", "a"), "a"))
+        assertEquals(listOf("c", "a", "b", "a"), plan(listOf("c", "a", "b", "a"), "a"))
+
+    @Test fun offlineFilteringKeepsEveryDownloadedOccurrence() {
+        val rows = listOf("a", "x", "b", "", "a", "c")
+        val expected = listOf("a", "b", "a", "c")
+        assertEquals(expected, plan(rows, "a", offline = true))
+        assertEquals(expected, plan(rows, "a", saver = true))
+        assertEquals(listOf("a"), plan(listOf("a", "x"), "a", offline = true))
+    }
 
     @Test fun onlinePartlyDownloadedListStreams() = assertNull(plan(listOf("a", "b", "x"), "a"))
 

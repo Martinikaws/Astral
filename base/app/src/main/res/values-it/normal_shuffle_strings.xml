@@ -1,0 +1,5 @@
+<resources>
+    <string name="normal_shuffle_next_start_on">La riproduzione casuale si attiverà quando avvii una playlist.</string>
+    <string name="normal_shuffle_next_start_off">La riproduzione casuale si disattiverà quando avvii una playlist.</string>
+    <string name="normal_shuffle_next_start_unavailable">Impossibile applicare la riproduzione casuale di Astral a questa playlist.</string>
+</resources>

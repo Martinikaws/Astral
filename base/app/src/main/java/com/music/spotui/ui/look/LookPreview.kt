@@ -104,6 +104,7 @@ import com.music.spotui.ui.theme.LiquidMusicAccent
 import com.music.spotui.ui.theme.LiquidMusicBackground
 import com.music.spotui.ui.theme.LiquidMusicBorder
 import com.music.spotui.ui.theme.LiquidMusicSurface
+import com.music.spotui.ui.theme.ReveraAccent
 import com.music.spotui.ui.theme.SpotifusionBackground
 import com.music.spotui.ui.theme.SpotifusionCard
 import com.music.spotui.ui.theme.SpotifusionGreen
@@ -205,6 +206,7 @@ fun LookDemo(look: Look, clock: DemoClock, still: Boolean = false) {
         Look.STARRY_NIGHT -> ImmersiveDemo(clock, still, Look.STARRY_NIGHT)
         Look.CUPERTINO -> ImmersiveDemo(clock, still, Look.CUPERTINO)
         Look.SQUARED -> ImmersiveDemo(clock, still, Look.SQUARED)
+        Look.REVERA -> ImmersiveDemo(clock, still, Look.REVERA)
     }
 }
 
@@ -735,6 +737,7 @@ private fun ImmersiveTabs(look: Look, modifier: Modifier) {
         Look.LIQUID_MUSIC -> LiquidMusicAccent
         Look.CUPERTINO -> CupertinoAccent
         Look.SQUARED -> SquaredAccent
+        Look.REVERA -> ReveraAccent
         else -> Color.White
     }
     Row(modifier.fillMaxWidth().height(62.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -801,6 +804,7 @@ private fun ImmersivePlayer(clock: DemoClock, phases: DemoPhases, still: Boolean
         Look.LIQUID_MUSIC -> LiquidMusicAccent
         Look.CUPERTINO -> CupertinoAccent
         Look.SQUARED -> SquaredAccent
+        Look.REVERA -> ReveraAccent
         Look.GLASSIFY -> StarryBlue
         else -> Color.White
     }

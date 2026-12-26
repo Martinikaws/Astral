@@ -40,7 +40,13 @@ class EngineStateTest {
         override val holdsPlayback get() = now.value != null
         override var mirrors = false
         val calls = mutableListOf<String>()
-        override suspend fun play(contextUri: String, trackUri: String?, index: Int?, positionMs: Long?, order: List<String>?, shuffle: Boolean?) { calls += "play $trackUri" }
+        var selection: Triple<List<String>?, Int?, Boolean?>? = null
+        var refused = false
+        override suspend fun play(contextUri: String, trackUri: String?, index: Int?, positionMs: Long?, order: List<String>?, shuffle: Boolean?) {
+            calls += "play $trackUri"
+            selection = Triple(order, index, shuffle)
+            if (refused) throw app.myspoti.engine.EngineException.HttpStatus("test", 403, "")
+        }
         override suspend fun pause() { calls += "pause" }
         override suspend fun resume() { calls += "resume" }
         override suspend fun seek(positionMs: Long) { calls += "seek $positionMs" }
@@ -79,6 +85,18 @@ class EngineStateTest {
     )
 
     private suspend fun waitFor(what: String, cond: () -> Boolean) = time.waitFor(what, 4_000, cond)
+
+    @Test fun `native ordered pick carries its index and overrides stale page shuffle`() = time.test {
+        host.post("""{"type":"ready"}""")
+        host.post(pageState(track("A"), paused = true, positionMs = 0))
+        waitFor("page shuffle") { player.state.value?.shuffle == true }
+        val order = listOf("A", "B", "A", "C").map { "spotify:track:$it" }
+        player.play("spotify:playlist:C", order[2], index = 2, order = order)
+        assertEquals(Triple(order, 2, false), engine.selection)
+        engine.refused = true
+        val failure = runCatching { player.play("spotify:playlist:C", order[1], index = 1, order = order) }.exceptionOrNull()
+        assertEquals(403, (failure as? app.myspoti.engine.EngineException.HttpStatus)?.status)
+    }
 
     @Test fun `the engine's song shows at once with no page up`() = time.test {
         engine.now.value = now("A", playing = true, positionMs = 1_000)

@@ -33,7 +33,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -222,7 +221,7 @@ internal fun TabBarContent(
                 tabExpandedContentPadding = PaddingValues(vertical = TAB_VERTICAL_PADDING),
             ),
             reduceMotion = reduceMotion,
-            contentKey = listOf(selectedTab, modulesEnabled, look, accent.value, liquidRefraction),
+            contentKey = listOf(selectedTab, modulesEnabled, look, accent.value, liquidRefraction, com.music.spotui.data.preferences.ThemeParts.chosen(com.music.spotui.data.preferences.ThemePart.ICONS)),
         ) {
             // Search is the odd one out: a circle/pill of its own beside the pill.
             pillTabs.forEach { item ->
@@ -268,7 +267,7 @@ internal fun tabLabel(item: Routes): String =
 @Composable
 private fun TabIcon(item: Routes, tint: Color) {
     Icon(
-        painter = painterResource(item.icon),
+        painter = com.music.spotui.ui.look.themeIcon(item.icon),
         // The label right below names the tab for TalkBack; the standalone one has none.
         contentDescription = if (item == Routes.Search) tabLabel(item) else null,
         tint = tint,

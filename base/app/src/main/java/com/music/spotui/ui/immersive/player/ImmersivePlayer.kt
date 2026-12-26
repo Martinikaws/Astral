@@ -356,7 +356,7 @@ fun ImmersivePlayer(
         // Phones upright: the cover runs edge to edge from the top of the screen and fades into the
         // backdrop. Wider windows and Spotifusion keep the centred card.
         val coverStyle = if (!landscape && playerWidth < FULL_BLEED_MAX_WIDTH) {
-            coverStyleFor(com.music.spotui.data.preferences.LookPref.look)
+            coverStyleFor(com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.PLAYER))
         } else null
         val fullBleed = coverStyle != null
         val bleedHeight = fullBleedCoverHeight(playerWidth, maxHeight)
@@ -682,7 +682,7 @@ private const val CANVAS_COVER_GROW = 0.12f
  * settings: Canvases off, data saver, Wi-Fi only, energy saving); null when there is none.
  */
 @Composable
-private fun rememberImmersiveCanvas(state: ImmersivePlayerState, lyricsCanvas: Boolean = false): String? {
+internal fun rememberImmersiveCanvas(state: ImmersivePlayerState, lyricsCanvas: Boolean = false): String? {
     val background = com.music.spotui.data.preferences.CanvasPref.background || lyricsCanvas
     val context = LocalContext.current
     val vm: com.music.spotui.ui.viewmodel.PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel()

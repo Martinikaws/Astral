@@ -107,7 +107,7 @@ import kotlinx.coroutines.withContext
 
 private val Green: Color get() = com.music.spotui.ui.theme.AppAccent
 private val SheetColor: androidx.compose.ui.graphics.Color
-    get() = if (com.music.spotui.data.preferences.LookPref.look == com.music.spotui.data.preferences.Look.SPOTIFUSION) tone(0xFF282828)
+    get() = if (com.music.spotui.data.preferences.ThemeParts.look(com.music.spotui.data.preferences.ThemePart.COLORS) == com.music.spotui.data.preferences.Look.SPOTIFUSION) tone(0xFF282828)
     else com.music.spotui.ui.theme.StarryCardOpaque
 
 /** A name prompt (new playlist / folder, rename). */

@@ -33,10 +33,8 @@ class CurrentSongState constructor() {
     val queue: State<List<SongsModel>> get() = _queue
 
     fun updateQueue(queue: List<SongsModel>) {
-        // Playback finds the current track by id, and the queue screen keys rows by
-        // id, so a track listed twice (e.g. in a playlist) is queued once.
-        val songs = queue.distinctBy { it.id }
-        _queue.value = songs
+        // A playlist can include the same recording more than once. Queue UIs key occurrences.
+        _queue.value = queue.toList()
     }
 
     val shuffle = mutableStateOf(false)

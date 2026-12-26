@@ -349,8 +349,10 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
                 shuffle = shuffle,
                 repeatMode = repeatMode,
                 onShuffle = {
-                    SongPlayer.setShuffle(!shuffle)
-                    song.shuffle.value = !shuffle
+                    val deferred = com.music.spotui.di.AppShuffle.canDefer()
+                    val desired = !com.music.spotui.di.AppShuffle.controlOn(shuffle)
+                    SongPlayer.setShuffle(desired)
+                    if (!deferred) song.shuffle.value = desired
                 },
                 onRepeat = { SongPlayer.cycleRepeat() },
             )

@@ -98,6 +98,8 @@ data class CatalogTrack(
     /** For an episode: what the show says it is about, as plain text. */
     val summary: String = "",
     val rowUid: String = "",
+    /** Original collection position, including repeated tracks in older pages without row UIDs. */
+    val sourceIndex: Int = -1,
 ) {
     /**
      * A podcast episode rather than a song, on either source.
