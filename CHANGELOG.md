@@ -7,6 +7,9 @@
 ### New
 
 - **Keep song controls on fullscreen lyrics** in the Squared Look. When the lyrics take over the screen, the seek bar, shuffle and repeat stay with play and skip. Off by default, in the lyrics settings.
+### Fixed
+
+- **Squared Look**: an artist's page no longer crashes when Spotify lists the same release twice in one row, such as "Appears on".
 
 ## v1.1.13
 

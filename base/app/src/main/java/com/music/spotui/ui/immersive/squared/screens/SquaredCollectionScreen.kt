@@ -2476,7 +2476,9 @@ private fun AlbumStrip(
             contentPadding = PaddingValues(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items = albums, key = { it.uri }) { album ->
+            // Index in the key as well as the URI, as for the tracks: Spotify can list
+            // the same record twice in one row, and duplicate keys crash the list.
+            itemsIndexed(items = albums, key = { index, album -> "$index ${album.uri}" }) { _, album ->
                 Column(
                     Modifier
                         .width(132.dp)
