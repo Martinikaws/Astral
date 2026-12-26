@@ -208,8 +208,16 @@ enum class TrackSort(@StringRes val label: Int) {
 data class SquaredTrackOrder(val sort: TrackSort, val reversed: Boolean, val query: String) {
     val asContext get() = sort == TrackSort.ORIGINAL && !reversed && query.isBlank()
 
-    fun apply(tracks: List<CatalogTrack>) = tracks.filter { it.matches(query) }
-        .sortedWith(sort.comparator()).let { if (reversed) it.reversed() else it }
+    fun apply(tracks: List<CatalogTrack>): List<CatalogTrack> {
+        val filtered = if (query.isBlank()) tracks else {
+            val locale = Locale.getDefault()
+            val needle = query.trim().lowercase(locale)
+            tracks.filter { it.matches(needle, locale) }
+        }
+        val sorted = sort.comparator()?.let { filtered.sortedWith(it) } ?: filtered
+        // Playlist order has no comparator to invert.
+        return if (reversed) sorted.reversed() else sorted
+    }
 }
 
 @Composable
@@ -365,13 +373,7 @@ fun SquaredCollectionScreen(
     // that changes, and the one the reference prints here.
     val updated = remember(state.kind, state.tracks) {
         if (state.kind == SquaredDetailKind.PLAYLIST) {
-            state.tracks.mapNotNull { it.addedAt }
-                .filter { iso ->
-                    runCatching {
-                        java.time.Instant.parse(iso).epochSecond > 1262304000L
-                    }.getOrDefault(false)
-                }
-                .maxOrNull()
+            newestAddedAt(state.tracks)
         } else {
             null
         }
@@ -3147,18 +3149,29 @@ private fun StatusBox(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Case- and accent-insensitive enough for a phone search box. */
-private fun CatalogTrack.matches(query: String): Boolean {
-    if (query.isBlank()) return true
-    val needle = query.trim().lowercase(Locale.getDefault())
-    return name.lowercase(Locale.getDefault()).contains(needle) ||
-        artist.lowercase(Locale.getDefault()).contains(needle) ||
-        album.lowercase(Locale.getDefault()).contains(needle)
+internal fun newestAddedAt(tracks: List<CatalogTrack>): String? {
+    fun afterCutoff(iso: String): Boolean? = runCatching {
+        java.time.Instant.parse(iso).epochSecond > 1262304000L
+    }.getOrNull()
+
+    val dates = tracks.asSequence().mapNotNull { it.addedAt }.filter { it.isNotBlank() }
+    val newest = dates.maxOrNull() ?: return null
+    // UTC dates sort as text, but malformed text can sort ahead of every date.
+    return when (afterCutoff(newest)) {
+        true -> newest
+        false -> null
+        null -> dates.filter { afterCutoff(it) == true }.maxOrNull()
+    }
 }
 
-private fun TrackSort.comparator(): Comparator<CatalogTrack> = when (this) {
-    // Stable no-op: the list is already in playlist order.
-    TrackSort.ORIGINAL -> Comparator { _, _ -> 0 }
+/** Case- and accent-insensitive enough for a phone search box. */
+private fun CatalogTrack.matches(needle: String, locale: Locale): Boolean =
+    name.lowercase(locale).contains(needle) ||
+        artist.lowercase(locale).contains(needle) ||
+        album.lowercase(locale).contains(needle)
+
+private fun TrackSort.comparator(): Comparator<CatalogTrack>? = when (this) {
+    TrackSort.ORIGINAL -> null
     TrackSort.TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     TrackSort.ARTIST -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist }
     // Most recent first, and anything without a date last rather than first:

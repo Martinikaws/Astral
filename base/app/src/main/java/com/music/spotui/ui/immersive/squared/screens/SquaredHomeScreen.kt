@@ -381,7 +381,7 @@ fun SquaredHomeScreen(
                     // Keyed by place as well as title: Spotify can send two rows
                     // with the same title, and a key used twice crashes the list.
                     visible.forEachIndexed { index, shelf ->
-                        item(key = "shelf-heading-$index-${shelf.title}", contentType = "shelf") {
+                        item(key = "shelf-heading-$index-${shelf.title}", contentType = "shelf-heading") {
                             Box(Modifier.animateItem(fadeInSpec = tween(320), placementSpec = null, fadeOutSpec = null)) {
                                 // The first sits just under the chips, which
                                 // carry the header's margin already.
@@ -411,7 +411,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (showForYou && feed.topTracks.isNotEmpty()) {
-                    item(contentType = Feed.FOR_YOU.name) { Heading(stringResource(R.string.squared_on_repeat)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_on_repeat)) }
                     item(contentType = Feed.FOR_YOU.name) {
                         TrackRow(feed.topTracks) { index ->
                             onPlayFeed(feed.topTracks, index, onRepeatLabel)
@@ -426,7 +426,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (showForYou && feed.jumpBackIn.isNotEmpty()) {
-                    item(contentType = Feed.FOR_YOU.name) { Heading(stringResource(R.string.squared_jump_back_in)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_jump_back_in)) }
                     item(contentType = Feed.FOR_YOU.name) {
                         Carousel(feed.jumpBackIn, key = { it.uri }) { item ->
                             FeedTile(item) { onOpenItem(item) }
@@ -435,7 +435,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (showLibrary) {
-                    item(contentType = "library") { Heading(stringResource(R.string.squared_your_playlists)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_your_playlists)) }
                     item(contentType = "library") {
                         Carousel(
                             playlists.take(if (showLibrary) LIBRARY_SIZE else CAROUSEL_SIZE),
@@ -453,7 +453,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (showReleases && feed.newReleases.isNotEmpty()) {
-                    item(contentType = "releases") { Heading(stringResource(R.string.squared_feed_releases)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_feed_releases)) }
                     // Cards rather than another row of thumbnails. A carousel
                     // says "here is a list, pick one"; this is meant to be
                     // looked at, so each release gets the width of the page and
@@ -471,7 +471,7 @@ fun SquaredHomeScreen(
                 // under the catalogue-wide releases on purpose: it is the
                 // narrower of the two and the one worth reaching first.
                 if ((showReleases || showForYou) && feed.fromYourArtists.isNotEmpty()) {
-                    item(contentType = Feed.FOR_YOU.name) { Heading(stringResource(R.string.squared_new_from_your_artists)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_new_from_your_artists)) }
                     item(contentType = Feed.FOR_YOU.name) {
                         Carousel(feed.fromYourArtists, key = { it.uri }) { item ->
                             FeedTile(item) { onOpenItem(item) }
@@ -486,7 +486,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (showArtists && feed.topArtists.isNotEmpty()) {
-                    item(contentType = Feed.ARTISTS.name) { Heading(stringResource(R.string.squared_listening_artists)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_listening_artists)) }
                     // A grid rather than a carousel. A row shows three artists
                     // and hides the rest behind a sideways scroll nobody makes
                     // twice; the same list down the page is read at a glance.
@@ -516,7 +516,7 @@ fun SquaredHomeScreen(
                 }
 
                 if (recent.isNotEmpty() && filter == Feed.ALL) {
-                    item(contentType = "library") { Heading(stringResource(R.string.squared_play_again)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_play_again)) }
                     item(contentType = "library") {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 20.dp),
@@ -533,7 +533,7 @@ fun SquaredHomeScreen(
                 // Last, because it is the least of a surprise: everything above
                 // changes month to month, this is the account's own constants.
                 if (showForYou && feed.allTimeTracks.isNotEmpty()) {
-                    item(contentType = Feed.FOR_YOU.name) { Heading(stringResource(R.string.squared_all_time_favourites)) }
+                    item(contentType = "heading") { Heading(stringResource(R.string.squared_all_time_favourites)) }
                     item(contentType = Feed.FOR_YOU.name) {
                         TrackRow(feed.allTimeTracks) { index ->
                             onPlayFeed(feed.allTimeTracks, index, classicsLabel)

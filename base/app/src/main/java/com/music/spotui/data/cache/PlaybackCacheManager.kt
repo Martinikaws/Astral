@@ -2,22 +2,30 @@ package com.music.spotui.data.cache
 
 import android.content.Context
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.offline.InterruptibleHttp
 import com.music.spotui.data.offline.OfflineStore
 import com.music.spotui.data.preferences.isHiRes
 import com.music.spotui.data.preferences.isLosslessEnabled
 import com.music.spotui.di.Graph
+import com.music.spotui.di.LocalPlayer
+import com.music.spotui.di.NativeAudio
 import com.music.spotui.lossless.DashFlacRemux
 import com.music.spotui.lossless.LosslessSource
 import com.music.spotui.video.RangeAudioDownload
 import com.music.spotui.video.YouTubeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import okhttp3.Request
 import org.schabi.newpipe.extractor.MediaFormat
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -45,7 +53,17 @@ object PlaybackCacheManager {
     private fun cacheCapMb(context: Context): Int =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_CACHE_CAP_MB, 1000)
 
+    // An extension can leave a song loaded and paused on the engine even without a listen mirror.
+    private fun nativeStreaming() = NativeAudio.on && NativeAudio.holdsPlayback && !NativeAudio.mirrors && !LocalPlayer.active.value
+
+    @Synchronized
     fun preloadTracks(songs: List<SongsModel>, context: Context = Graph.app) {
+        val mixed = songs.any { it.isYouTube }
+        // If the connection drops, the next songs won't be cached on this device.
+        if (!mixed && nativeStreaming()) {
+            preloadJob?.cancel()
+            return
+        }
         if (!preloadingEnabled(context)) return
         if (com.music.spotui.data.DataSaver.active || !OfflineStore.isOnline(context)) return
 
@@ -61,12 +79,19 @@ object PlaybackCacheManager {
         if (toPreload.isEmpty()) return
 
         preloadJob?.cancel()
-        preloadJob = scope.launch {
+        preloadJob = scope.launch preload@ {
+            // The engine can take over without another queue update.
+            val watch = if (mixed) null else launch {
+                NativeAudio.now.first { nativeStreaming() }
+                this@preload.cancel()
+            }
             kotlinx.coroutines.delay(3_000)
             if (maxCapBytes > 0) {
                 PlaybackCacheStore.enforceCap(maxCapBytes)
             }
             for (song in toPreload) {
+                ensureActive()
+                if (!mixed && nativeStreaming()) break
                 val id = song.spotifyTrackId
                 if (id.isBlank() || OfflineStore.isDownloaded(id) || PlaybackCacheStore.isCached(id)) continue
                 if (!inFlight.add(id)) continue
@@ -93,11 +118,14 @@ object PlaybackCacheManager {
                         audioFile?.delete()
                     }
                 } catch (t: Throwable) {
+                    // A shared lookup cancelled by its owner must not end this preload.
+                    ensureActive()
                     android.util.Log.w(TAG, "Failed to preload $id (${song.title}): ${t.message}")
                 } finally {
                     inFlight.remove(id)
                 }
             }
+            watch?.cancel()
         }
     }
 
@@ -109,60 +137,71 @@ object PlaybackCacheManager {
                 artist = song.singer,
                 durationSec = (song.durationMs / 1000).coerceAtLeast(0),
             )
-            val res = runCatching {
+            val res = attempt {
                 LosslessSource.resolve(context, id, info, preferHiRes = isHiRes(context), silent = true)
-            }.getOrNull()
+            }
             if (res is LosslessSource.Success) {
                 val ext = if (res.track.aac) "m4a" else "flac"
                 val out = PlaybackCacheStore.createCacheFile(id, ext)
-                val ok = if (res.track.dashBase64.isNotBlank()) {
-                    DashFlacRemux.download("data:application/dash+xml;base64,${res.track.dashBase64}", out)
-                } else if (res.track.url.isNotBlank()) {
-                    downloadHttpFile(res.track.url, out)
-                } else {
-                    false
-                }
-                if (ok && out.isFile && out.length() > 10_000L) return out
-                out.delete()
+                downloadToCache(out) {
+                    if (res.track.dashBase64.isNotBlank()) {
+                        runInterruptible { DashFlacRemux.download("data:application/dash+xml;base64,${res.track.dashBase64}", out) }
+                    } else {
+                        res.track.url.isNotBlank() && downloadHttpFile(res.track.url, out)
+                    }
+                }?.let { return it }
             }
         }
 
-        val hit = YouTubeSource.findSong(song.title, song.singer, song.durationMs.toLong())
-            ?: YouTubeSource.findAudio(song.title, song.singer, song.durationMs.toLong())
-            ?: return null
-        val info = runCatching { YouTubeSource.info(hit.url) }.getOrNull() ?: return null
+        val hit = runInterruptible {
+            YouTubeSource.findSong(song.title, song.singer, song.durationMs.toLong())
+                ?: YouTubeSource.findAudio(song.title, song.singer, song.durationMs.toLong())
+        } ?: return null
+        val info = attempt { runInterruptible { YouTubeSource.info(hit.url) } } ?: return null
         val stream = info.audioStreams
             .filter { it.format == MediaFormat.M4A || it.format == MediaFormat.WEBMA_OPUS }
             .sortedWith(compareBy({ if (it.format == MediaFormat.M4A) 0 else 1 }, { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE }))
             .firstOrNull() ?: return null
         val out = PlaybackCacheStore.createCacheFile(id, if (stream.format == MediaFormat.M4A) "m4a" else "webm")
-        val ok = runCatching {
+        return downloadToCache(out) {
             RangeAudioDownload.fetch(YouTubeSource.http, stream.content, out, emptyMap())
-            out.isFile && out.length() > 10_000L
-        }.getOrDefault(false)
-        if (!ok) {
-            out.delete()
-            return null
+            true
         }
-        return out
     }
 
-    private fun downloadHttpFile(url: String, out: File): Boolean = runCatching {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("User-Agent", "SpotiFLAC")
-        }
+    private inline fun <T> attempt(block: () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+
+    internal suspend fun downloadToCache(out: File, download: suspend () -> Boolean): File? {
+        currentCoroutineContext().ensureActive()
+        var complete = false
         try {
-            if (conn.responseCode !in 200..299) return false
-            conn.inputStream.use { input ->
-                out.outputStream().buffered().use { output -> input.copyTo(output) }
-            }
-            true
+            val ok = attempt { download() }
+            currentCoroutineContext().ensureActive()
+            complete = ok == true && out.isFile && out.length() > 10_000L
+            return if (complete) out else null
         } finally {
-            conn.disconnect()
+            if (!complete) out.delete()
         }
-    }.getOrDefault(false)
+    }
+
+    private suspend fun downloadHttpFile(url: String, out: File): Boolean = runInterruptible {
+        val request = Request.Builder().url(url).header("User-Agent", "SpotiFLAC").build()
+        // A late HTTP callback must not recreate a file removed on cancellation.
+        out.outputStream().use { output ->
+            InterruptibleHttp.read(YouTubeSource.http.newCall(request)) { response ->
+                if (!response.isSuccessful) return@read false
+                val body = response.body ?: return@read false
+                body.byteStream().copyTo(output)
+                true
+            }
+        }
+    }
 
     fun onTrackPlayed(trackId: String) {
         if (trackId.isBlank()) return

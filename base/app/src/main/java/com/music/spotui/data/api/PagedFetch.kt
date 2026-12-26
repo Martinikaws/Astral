@@ -1,37 +1,92 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.music.spotui.data.api
 
+import app.myspoti.api.Page
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 
-/**
- * The pages of a list whose size the first page told: the rest asked [parallel] at a time and
- * kept in order. A 3,000-song Liked Songs was 60 requests one after the other (15 to 20 s); four
- * at a time it is 15 rounds. [onBatch] gets the whole list so far after the first page and after
- * each round (not after each page: a screen redrawn 60 times for one list).
- */
+// A refused saved token can only be replaced once the Web Player is ready.
+internal suspend fun <T> readWithRetry(pageReady: Boolean, waitForReady: suspend () -> Boolean, request: suspend () -> T): T =
+    try {
+        request()
+    } catch (e: Exception) {
+        if (e is CancellationException || pageReady) throw e
+        waitForReady()
+        request()
+    }
+
 internal object PagedFetch {
+    // Mappers can skip rows, so a short mapped list with a next offset still has more pages.
     suspend fun <T> inOrder(
-        first: List<T>,
-        total: Int,
+        first: Page<T>,
         pageSize: Int,
         parallel: Int = 4,
-        fetch: suspend (offset: Int) -> List<T>,
+        limit: Int = Int.MAX_VALUE,
+        fetch: suspend (offset: Int) -> Page<T>,
         onBatch: suspend (List<T>) -> Unit = {},
     ): List<T> = coroutineScope {
-        val out = ArrayList<T>(maxOf(total, first.size)).apply { addAll(first) }
+        var end = minOf(first.total, limit)
+        val out = ArrayList<T>(maxOf(end, first.items.size)).apply { addAll(first.items) }
         onBatch(out.toList())
-        // A first page shorter than asked is the whole list, whatever the total said.
-        if (first.size < pageSize) return@coroutineScope out
-        val offsets = (first.size until total step pageSize).toList()
-        for (round in offsets.chunked(parallel.coerceAtLeast(1))) {
-            val pages = round.map { o -> async { fetch(o) } }.awaitAll()
-            pages.forEach { out += it }
-            onBatch(out.toList())
-            // A page shorter than asked: the list ended sooner than its total (songs removed meanwhile).
-            if (pages.any { it.size < pageSize }) break
+        val start = first.nextOffset ?: return@coroutineScope out
+        val window = parallel.coerceIn(1, 4)
+        var batched = 0
+        suspend fun append(items: List<T>, last: Boolean) {
+            out += if (items.size > limit - out.size) items.take(limit - out.size) else items
+            // Redrawing the whole list for every page is costly on long lists.
+            if (++batched == window || last) {
+                onBatch(out.toList())
+                batched = 0
+            }
         }
+        // Without a usable total or a fixed stride only the provider knows the next offset.
+        suspend fun sequential(from: Int) {
+            var offset = from
+            while (offset < limit) {
+                val page = fetch(offset)
+                val next = page.nextOffset?.takeIf { it > offset && it < limit }
+                append(page.items, next == null)
+                offset = next ?: break
+            }
+        }
+        if (start >= first.total || start != pageSize) {
+            sequential(start)
+            return@coroutineScope out
+        }
+        val running = mutableMapOf<Int, Deferred<Page<T>>>()
+        val pending = mutableMapOf<Int, List<T>>()
+        var next = start
+        var expected = start
+        var resume: Int? = null
+        fun startNext() {
+            if (next >= end) return
+            val offset = next
+            next += pageSize
+            running[offset] = async { fetch(offset) }
+        }
+        repeat(window) { startNext() }
+        while (running.isNotEmpty()) {
+            val (offset, page) = select<Pair<Int, Page<T>>> {
+                for ((o, job) in running) job.onAwait { o to it }
+            }
+            running.remove(offset)
+            if (page.nextOffset != offset + pageSize) {
+                // Earlier requests can still move the end of the ordered prefix back.
+                end = minOf(end, offset + pageSize)
+                resume = page.nextOffset?.takeIf { it > offset && it < limit }
+                running.keys.filter { it > offset }.forEach { running.remove(it)?.cancel() }
+            } else startNext()
+            pending[offset] = page.items
+            while (expected < end) {
+                val items = pending.remove(expected) ?: break
+                expected += pageSize
+                append(items, expected >= end && resume == null)
+            }
+        }
+        resume?.let { sequential(it) }
         out
     }
 }

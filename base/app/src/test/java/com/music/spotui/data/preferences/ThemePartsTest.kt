@@ -84,6 +84,7 @@ class ThemePartsTest {
     }
 
     @Test fun `the pages are recorded only for glass that is not Squared's own`() {
+        LookPref.set(app, Look.SPOTIFUSION)
         assertFalse(ThemeParts.chromeReadsPage)
         LookPref.set(app, Look.SQUARED)
         assertFalse(ThemeParts.chromeReadsPage)

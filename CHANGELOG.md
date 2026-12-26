@@ -2,19 +2,22 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
-## Unreleased
+## v1.2.1-beta.4
 
 ### New
 
 - **Keep song controls on fullscreen lyrics** in the Squared Look. When the lyrics take over the screen, the seek bar, shuffle and repeat stay with play and skip. Off by default, in the lyrics settings.
+- **Revera** is a new Look, ported from the open-source app of the same name. Swipe the cover to change song, read the line being sung over the title, and open the lyrics over the whole screen. Pick it in Settings → Display → Look.
+- **Customize theme** gives each part of the app a style of its own: player, mini player, tab bar, icons, every main page, colors, corners and titles. For example, use the Revera player with the old Squared icons. Find it in Settings → Display, under Look. Parts you leave alone follow your Look.
+
+### Improvements
+
+- Playlists, albums, artists, Home and the library load without waiting for the hidden Spotify page, and long lists load several pages at a time. The hidden page is paused when nothing needs it.
+
 ### Fixed
 
 - **Squared Look**: an artist's page no longer crashes when Spotify lists the same release twice in one row, such as "Appears on".
-### Fixed
-
 - Music playing in the background should no longer crackle or lag when the screen turns on to the lock screen. The built-in Spotify player now keeps 500 ms to 1 s of decoded audio ready, like the player for local songs and extensions, and Soloist's audio threads run at audio priority. The Logbook records a line when playback runs out of audio.
-- **Revera** is a new Look, ported from the open-source app of the same name. Swipe the cover to change song, read the line being sung over the title, and open the lyrics over the whole screen. Pick it in Settings → Display → Look.
-- **Customize theme** gives each part of the app a style of its own: player, mini player, tab bar, icons, every main page, colors, corners and titles. For example, use the Revera player with the old Squared icons. Find it in Settings → Display, under Look. Parts you leave alone follow your Look.
 
 ## v1.1.13
 

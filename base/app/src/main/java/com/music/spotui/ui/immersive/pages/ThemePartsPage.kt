@@ -75,7 +75,10 @@ private fun PartRow(part: ThemePart, onChoose: (Look?) -> Unit) {
         ) {
             StyleChip(stringResource(R.string.theme_part_follow), selected = chosen == null) { onChoose(null) }
             for (style in part.styles) {
-                StyleChip(styleName(style), selected = chosen != null && chosen in style) { onChoose(style.first()) }
+                // Retired looks are not offered here either.
+                val offered = style.filter { it in Look.selectable }
+                if (offered.isEmpty()) continue
+                StyleChip(styleName(offered), selected = chosen != null && chosen in style) { onChoose(offered.first()) }
             }
         }
     }

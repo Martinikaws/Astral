@@ -348,7 +348,6 @@ class ContextViewModel(
                     val p = r.data
                     // Its first songs are made ready, so a tap plays at once (an audio-source extension).
                     if (warmedFor != p.uri) { warmedFor = p.uri; viewModelScope.launch { runCatching { com.music.spotui.extensions.ExtensionAudio.warm(p.tracks) } } }
-                    if (type == "playlist" && p.complete) com.music.spotui.data.api.PagePrefetch.refreshed(id, p)
                     // Picked while it was still loading: the queue the extensions play gets the rest.
                     if (p.complete) pendingGrowth?.let { (request, view) ->
                         if (request.ownsQueue()) viewModelScope.launch {
@@ -489,9 +488,11 @@ class ContextViewModel(
                 // The songs kept for this playlist (same count, so reused as they were) are read again,
                 // and its copies on storage take the new order.
                 Api.invalidatePlaylist(id)
-                val now = (_page.value as? Response.Success)?.data?.takeIf { it.uri == current.uri } ?: return@withContext
-                com.music.spotui.data.api.PagePrefetch.refreshed(id, now)
-                com.music.spotui.data.offline.OfflineCollections.sync(now)
+                val now = (_page.value as? Response.Success)?.data?.takeIf { it.uri == current.uri && it.tracks === tracks } ?: return@withContext
+                val prefetch = com.music.spotui.data.api.PagePrefetch
+                prefetch.refreshed(id, current, now)
+                val offline = com.music.spotui.data.offline.OfflineCollections
+                if (prefetch.matchesBeforeEdit(offline.offlinePage(now.uri), current)) offline.sync(now)
             } else if (_page.value === updated) {
                 _page.value = Response.Success(current)
                 recent[k] = Response.Success(current)

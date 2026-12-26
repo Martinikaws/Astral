@@ -69,7 +69,7 @@ enum class Look(
             this == REVERA
 
     companion object {
-        val selectable: List<Look> = listOf(IMMERSIVE, SPOTIFUSION, CUPERTINO, SQUARED)
+        val selectable: List<Look> = listOf(IMMERSIVE, SPOTIFUSION, CUPERTINO, SQUARED, REVERA)
 
         fun active(look: Look): Look = when (look) {
             CLASSIC, STARRY_NIGHT, GLASSIFY -> IMMERSIVE
