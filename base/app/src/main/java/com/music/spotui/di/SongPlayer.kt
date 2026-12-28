@@ -3636,26 +3636,7 @@ object SongPlayer {
      * that took playback by itself and pulled the music back to the phone (B12, reported: "I skip a
      * song and the audio starts playing through the phone").
      */
-    private var chosenRemote: String?
-        get() {
-            if (!chosenLoaded) {
-                chosenLoaded = true
-                chosen = runCatching {
-                    val p = chosenPrefs()
-                    p.getString("device", null)?.takeIf { System.currentTimeMillis() - p.getLong("at", 0L) < CHOSEN_KEEP_MS }
-                }.getOrNull()
-            }
-            return chosen
-        }
-        set(value) {
-            chosenLoaded = true
-            chosen = value
-            runCatching { chosenPrefs().edit().putString("device", value).putLong("at", System.currentTimeMillis()).apply() }
-        }
-    private var chosen: String? by mutableStateOf(null)
-    @Volatile private var chosenLoaded = false
-    private fun chosenPrefs() = Graph.app.getSharedPreferences("myspoti_connect_choice", Context.MODE_PRIVATE)
-    private const val CHOSEN_KEEP_MS = 24 * 3600_000L
+    private var chosenRemote: String? by ChosenRemote { Graph.app.getSharedPreferences("myspoti_connect_choice", Context.MODE_PRIVATE) }
     /** [chosenRemote], read by RemoteAdMute (only that device's ads are muted). */
     val chosenRemoteId: String? get() = chosenRemote
 

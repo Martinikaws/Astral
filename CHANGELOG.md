@@ -8,6 +8,12 @@
 
 - Downloaded songs are no longer removed when part of a playlist, an album or Liked Songs fails to load. New songs are still downloaded, and songs that left the list are removed after the next full load. If Spotify returns a downloaded list as empty, its songs stay until you remove the download yourself.
 
+## v1.2.2 and v1.2.2-beta.1
+
+### Fixed
+
+- Astral no longer crashes at every start for a day after you pick another Spotify Connect device to play on.
+
 ## v1.2.1
 
 The first stable release of the 1.2.1 betas: everything under v1.2.1-beta.4 below, and the changes from beta.2.
