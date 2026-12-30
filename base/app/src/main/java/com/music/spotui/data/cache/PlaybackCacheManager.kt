@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -43,10 +43,12 @@ object PlaybackCacheManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var preloadJob: kotlinx.coroutines.Job? = null
+    private var preloadKey: Pair<String?, List<String>>? = null
 
     private fun preloadingEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_PRELOADING_ENABLED, true)
 
+    /** How many upcoming songs are saved; the current song is not counted. */
     private fun preloadCount(context: Context): Int =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_PRELOAD_COUNT, 2).coerceIn(1, 10)
 
@@ -56,67 +58,57 @@ object PlaybackCacheManager {
     // An extension can leave a song loaded and paused on the engine even without a listen mirror.
     private fun nativeStreaming() = NativeAudio.on && NativeAudio.holdsPlayback && !NativeAudio.mirrors && !LocalPlayer.active.value
 
+    /**
+     * The songs to save, in order: [current] when it is a Spotify song, then the next [ahead] Spotify songs.
+     * A song that is already on the device still counts as one of them.
+     */
+    internal fun songsToSave(current: SongsModel?, upcoming: List<SongsModel>, ahead: Int): List<SongsModel> {
+        fun savable(song: SongsModel) = !song.isYouTube && song.spotifyTrackId.isNotBlank()
+        val next = upcoming.asSequence()
+            .filter { savable(it) && it.spotifyTrackId != current?.spotifyTrackId }
+            .distinctBy { it.spotifyTrackId }
+            .take(ahead)
+        return listOfNotNull(current?.takeIf(::savable)) + next
+    }
+
+    /** Saves the songs after [current], and [current] itself unless the native player already streams it. */
     @Synchronized
-    fun preloadTracks(songs: List<SongsModel>, context: Context = Graph.app) {
-        val mixed = songs.any { it.isYouTube }
-        // If the connection drops, the next songs won't be cached on this device.
-        if (!mixed && nativeStreaming()) {
-            preloadJob?.cancel()
-            return
-        }
+    fun preloadTracks(upcoming: List<SongsModel>, current: SongsModel? = null, context: Context = Graph.app) {
         if (!preloadingEnabled(context)) return
         if (com.music.spotui.data.DataSaver.active || !OfflineStore.isOnline(context)) return
 
         val capMb = cacheCapMb(context)
         val maxCapBytes = if (capMb > 0) capMb * 1024L * 1024L else 0L
 
-        val count = preloadCount(context)
-        val toPreload = songs.asSequence().filterNot { it.isYouTube }.take(count).filter { song ->
+        val mixed = current?.isYouTube == true || upcoming.any { it.isYouTube }
+        val saveCurrent = mixed || !nativeStreaming()
+        // The native player streams the current song itself: a second copy would only cost data.
+        val streamedId = current?.spotifyTrackId?.takeIf { !mixed && it.isNotBlank() }
+        val toPreload = songsToSave(current, upcoming, preloadCount(context)).filter { song ->
             val id = song.spotifyTrackId
-            id.isNotBlank() && !OfflineStore.isDownloaded(id) && !PlaybackCacheStore.isCached(id)
-        }.toList()
-
+            (saveCurrent || id != streamedId) && !OfflineStore.isDownloaded(id) && !PlaybackCacheStore.isCached(id)
+        }
         if (toPreload.isEmpty()) return
 
+        // The same songs again: a restart would throw away what is already downloaded.
+        val key = streamedId to toPreload.map { it.spotifyTrackId }
+        if (preloadJob?.isActive == true && key == preloadKey) return
+        preloadKey = key
+
         preloadJob?.cancel()
-        preloadJob = scope.launch preload@ {
-            // The engine can take over without another queue update.
-            val watch = if (mixed) null else launch {
-                NativeAudio.now.first { nativeStreaming() }
-                this@preload.cancel()
-            }
+        preloadJob = scope.launch {
             kotlinx.coroutines.delay(3_000)
             if (maxCapBytes > 0) {
                 PlaybackCacheStore.enforceCap(maxCapBytes)
             }
             for (song in toPreload) {
                 ensureActive()
-                if (!mixed && nativeStreaming()) break
                 val id = song.spotifyTrackId
-                if (id.isBlank() || OfflineStore.isDownloaded(id) || PlaybackCacheStore.isCached(id)) continue
+                if (OfflineStore.isDownloaded(id) || PlaybackCacheStore.isCached(id)) continue
                 if (!inFlight.add(id)) continue
                 try {
-                    val audioFile = fetchToCache(context, song)
-                    if (audioFile != null && audioFile.isFile && audioFile.length() > 10_000L) {
-                        PlaybackCacheStore.addTrack(
-                            CachedTrack(
-                                trackId = id,
-                                title = song.title,
-                                artist = song.singer,
-                                album = song.album,
-                                coverUrl = song.coverUri,
-                                durationMs = song.durationMs.toLong(),
-                                fileName = audioFile.name,
-                                bytes = audioFile.length(),
-                                cachedAt = System.currentTimeMillis(),
-                            )
-                        )
-                        if (maxCapBytes > 0) {
-                            PlaybackCacheStore.enforceCap(maxCapBytes)
-                        }
-                    } else {
-                        audioFile?.delete()
-                    }
+                    if (id == streamedId) untilNativeStreams { save(context, song, maxCapBytes) }
+                    else save(context, song, maxCapBytes)
                 } catch (t: Throwable) {
                     // A shared lookup cancelled by its owner must not end this preload.
                     ensureActive()
@@ -125,8 +117,36 @@ object PlaybackCacheManager {
                     inFlight.remove(id)
                 }
             }
-            watch?.cancel()
         }
+    }
+
+    /** Runs [work] until the native player takes over, which can happen without another queue update. */
+    private suspend fun untilNativeStreams(work: suspend () -> Unit) = coroutineScope {
+        val job = launch { work() }
+        val watch = launch {
+            NativeAudio.now.first { nativeStreaming() }
+            job.cancel()
+        }
+        job.join()
+        watch.cancel()
+    }
+
+    private suspend fun save(context: Context, song: SongsModel, maxCapBytes: Long) {
+        val audioFile = fetchToCache(context, song) ?: return
+        PlaybackCacheStore.addTrack(
+            CachedTrack(
+                trackId = song.spotifyTrackId,
+                title = song.title,
+                artist = song.singer,
+                album = song.album,
+                coverUrl = song.coverUri,
+                durationMs = song.durationMs.toLong(),
+                fileName = audioFile.name,
+                bytes = audioFile.length(),
+                cachedAt = System.currentTimeMillis(),
+            )
+        )
+        if (maxCapBytes > 0) PlaybackCacheStore.enforceCap(maxCapBytes)
     }
 
     private suspend fun fetchToCache(context: Context, song: SongsModel): File? {
