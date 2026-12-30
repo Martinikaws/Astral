@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Monitors active playback queue and triggers proactive caching for the current and upcoming tracks.
+ * Monitors active playback queue and triggers proactive caching for the upcoming tracks, and for the
+ * current one unless the native player already streams it.
  */
 object QueuePreloader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,9 +40,9 @@ object QueuePreloader {
 
         scope.launch {
             snapshotFlow { SongPlayer.engineQueue.value }.collectLatest { eq ->
-                val upcoming = listOfNotNull(eq.current) + eq.queued.map { it.song } + eq.nextUp.map { it.song }
-                if (upcoming.isNotEmpty()) {
-                    PlaybackCacheManager.preloadTracks(upcoming)
+                val upcoming = eq.queued.map { it.song } + eq.nextUp.map { it.song }
+                if (eq.current != null || upcoming.isNotEmpty()) {
+                    PlaybackCacheManager.preloadTracks(upcoming, eq.current)
                 }
             }
         }
