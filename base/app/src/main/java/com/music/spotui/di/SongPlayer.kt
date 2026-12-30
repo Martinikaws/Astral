@@ -369,12 +369,7 @@ object SongPlayer {
             playing = false
             showMixedRow(song, route, position, paused = true, local = false)
             publishMixedQueue(save = false)
-            if (!paused) {
-                // Reaching a YouTube row never launches another app. A dialog offers an explicit handoff.
-                if (decision == com.music.spotui.data.entity.SourceDecision.EXPLICIT_YOUTUBE_HANDOFF) {
-                    com.music.spotui.ui.components.SourceHandoff.pending = route as PlaybackRoute.YouTube
-                } else showUnavailableSource()
-            }
+            if (!paused) showUnavailableSource()
             return
         }
         val generation = ++mixedGeneration
@@ -406,14 +401,22 @@ object SongPlayer {
         runningTransport?.cancel()
         AccountSync.listen.stop("Mixed playback")
 
-        val local = existing ?: (route as? PlaybackRoute.Spotify)
-            ?.takeUnless { forceSpotify }
-            ?.let { mixedLocalSpotify(song, it) }
+        val local = existing ?: when (route) {
+            is PlaybackRoute.YouTube -> LocalTrack(
+                id = Long.MIN_VALUE + song.id.toLong(), uri = android.net.Uri.parse(route.uri),
+                title = song.title, artist = song.singer, album = song.album, durationMs = song.durationMs.toLong(),
+                artUri = android.net.Uri.parse(song.coverUri),
+            )
+            is PlaybackRoute.Spotify -> if (forceSpotify) null else mixedLocalSpotify(song, route)
+        }
         if (local != null) {
             adState.value = false
             com.music.spotui.cast.CastPlayback.stop(back = false)
             LocalPlayer.play(listOf(local), 0, context = mixedContextName, startMs = position, paused = paused, managed = true)
-
+            if (route is PlaybackRoute.YouTube) {
+                _activeDevice.value = null
+                PlaybackService.setPlaybackDevice(false, remoteVolume)
+            }
         } else {
             LocalPlayer.stop()
         }
@@ -1816,10 +1819,6 @@ object SongPlayer {
                 main.post { showUnavailableSource() }
                 return
             }
-            com.music.spotui.data.entity.SourceDecision.EXPLICIT_YOUTUBE_HANDOFF -> {
-                com.music.spotui.ui.components.SourceHandoff.pending = route as PlaybackRoute.YouTube
-                return
-            }
             com.music.spotui.data.entity.SourceDecision.EXISTING_PLAYBACK -> Unit
         }
         userActed()
@@ -2565,10 +2564,6 @@ object SongPlayer {
                 main.post { showUnavailableSource() }
                 return
             }
-            com.music.spotui.data.entity.SourceDecision.EXPLICIT_YOUTUBE_HANDOFF -> {
-                main.post { com.music.spotui.ui.components.SourceHandoff.pending = route as PlaybackRoute.YouTube }
-                return
-            }
             com.music.spotui.data.entity.SourceDecision.EXISTING_PLAYBACK -> Unit
         }
         app.myspoti.host.android.Logbook.log("play asked by $by")
@@ -3040,7 +3035,7 @@ object SongPlayer {
             }.shuffled()
             val first = playable.firstOrNull() ?: run { main.post { showUnavailableSource() }; return }
             playSong(first.url, songs = playable, alone = true)
-            if (!first.isYouTube && hasMixedQueue) setShuffle(true, haptic = false)
+            if (hasMixedQueue) setShuffle(true, haptic = false)
             return
         }
         val first = if (askExtensions && com.music.spotui.extensions.Extensions.hasAudioSource()) com.music.spotui.extensions.AudioRoute.shufflePick(songs) else null

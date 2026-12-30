@@ -879,7 +879,7 @@
     <string name="source_youtube_link_invalid">Enter a valid HTTPS link to one YouTube video.</string>
     <string name="source_youtube_link_continue">Continue</string>
     <string name="source_playback_title">Playback source</string>
-    <string name="source_playback_detail">Applies to music tracks. YouTube offers a visible video player or an option to open YouTube Music.</string>
+    <string name="source_playback_detail">Applies to music tracks. YouTube songs play in Astral like any other song. A pasted video link opens a visible video player.</string>
     <string name="source_follow_track">Follow the track’s source</string>
     <string name="source_spotify_only">Spotify only</string>
     <string name="source_youtube_only">YouTube Music only</string>

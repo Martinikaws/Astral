@@ -8,6 +8,19 @@
 
 - Downloaded songs are no longer removed when part of a playlist, an album or Liked Songs fails to load. New songs are still downloaded, and songs that left the list are removed after the next full load. If Spotify returns a downloaded list as empty, its songs stay until you remove the download yourself.
 
+## v1.2.3
+
+Brings back two things that v1.2.1 had removed. Not tested on a phone yet.
+
+### Fixed
+
+- YouTube songs play in Astral's own player again, as in v1.1.13: in the background, without a pop-up, and in queues that mix Spotify and YouTube. Since v1.2.1-beta.2 they opened a dialog with a video or YouTube Music instead. A video link pasted in the playback settings still opens the visible video player.
+- The next two songs in the queue are saved ahead of time again while Spotify's own stream plays, so they are on the device if the connection drops. v1.2.1 had stopped this. The song that is already streaming is not downloaded a second time. Data Saver still turns it off on mobile data.
+
+### Good to know
+
+- Saving songs ahead uses more data: each saved song is a download on top of Spotify's stream, also on mobile data unless Data Saver is on.
+
 ## v1.2.2 and v1.2.2-beta.1
 
 ### Fixed
