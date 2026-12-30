@@ -2,9 +2,9 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
-## v1.2.3-beta.1
+## v1.2.3
 
-Brings back two things that earlier 1.2.x versions had removed. Not tested on a phone yet.
+Brings back two things that v1.2.1 had removed. Not tested on a phone yet.
 
 ### Fixed
 
