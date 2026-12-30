@@ -92,6 +92,7 @@ import com.music.spotui.ui.immersive.squared.glass.backdrop.backdrops.rememberLa
 import com.music.spotui.ui.immersive.squared.glass.liquidGlass
 import com.music.spotui.ui.immersive.squared.glass.shapes.ContinuousCapsule
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /**
  * The glass page: the preview above, pinned, and its settings under it.
@@ -466,11 +467,23 @@ private fun TintRow(
         val hues = remember {
             List(HUE_STOPS) { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 360f / (HUE_STOPS - 1), 0.8f, 1f))) }
         }
+        // Readable as a slider: the hue in degrees, or none while the glass is untinted. Degrees
+        // are not much of a colour name, but the strip has no other one.
+        val tintLabel = stringResource(R.string.squared_glass_tint)
+        val hueReadout = if (on) "${shown.roundToInt()}°" else stringResource(R.string.squared_glass_tint_none)
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, bottom = 2.dp)
-                .height(30.dp),
+                .height(30.dp)
+                .adjustable(
+                    value = if (on) shown else 0f,
+                    range = 0f..360f,
+                    step = HUE_KEY_STEP,
+                    label = tintLabel,
+                    readout = hueReadout,
+                    onSet = { onHue(it) },
+                ),
         ) {
             val width = constraints.maxWidth.toFloat()
             val pick = { x: Float, settled: Boolean ->
@@ -534,11 +547,21 @@ private fun TintRow(
         }
         if (on) {
             Column(Modifier.padding(top = 10.dp)) {
-                Row {
-                    Text(stringResource(R.string.squared_glass_tint_strength), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text("${(strength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium, color = InkDim)
+                val strengthLabel = stringResource(R.string.squared_glass_tint_strength)
+                val strengthReadout = "${(strength * 100).roundToInt()}%"
+                Row(Modifier.clearAndSetSemantics {}) {
+                    Text(strengthLabel, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(strengthReadout, style = MaterialTheme.typography.bodyMedium, color = InkDim)
                 }
-                PlainSlider(value = strength, range = 0f..1f, onChange = onStrength, onFinished = onStrengthFinished, modifier = Modifier.padding(top = 6.dp))
+                PlainSlider(
+                    value = strength,
+                    range = 0f..1f,
+                    onChange = onStrength,
+                    onFinished = onStrengthFinished,
+                    label = strengthLabel,
+                    readout = strengthReadout,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
     }
@@ -565,6 +588,9 @@ private fun Swatch(colour: Color, selected: Boolean, onClick: () -> Unit) {
  * up in Square. The thumb follows the finger at full speed from state that costs nothing.
  */
 private const val TINT_WRITE_MS = 250L
+
+/** How far one press of an arrow key, or one TalkBack adjustment, moves along the hue strip. */
+private const val HUE_KEY_STEP = 10f
 
 /** Stops in the hue strip: enough that the gradient has no visible banding. */
 private const val HUE_STOPS = 13

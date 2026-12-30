@@ -14,7 +14,7 @@ Reviewed Astral's Squared integration against the v1.0.7.1 baseline (`6587b1d`),
 
 | Priority | Area | Evidence and next check |
 | --- | --- | --- |
-| High | Settings accessibility | `settings/SquaredSettingsParts.kt` custom sliders use pointer gestures without an accessible range or set-progress action. The custom toggle exposes no switch state. Confirm with TalkBack and keyboard controls. |
+| High | Settings accessibility | Code change made, not yet checked on a device. `PlainSlider`, the glass hue strip and the equalizer bands now expose a range, a label, a readout and a set-progress action, and move with arrow keys. Switch rows are one `Role.Switch` toggle and choice rows are `Role.RadioButton`. Confirm with TalkBack (swipe up/down to adjust, volume keys) and a hardware keyboard before closing. |
 | Medium | Lyrics on Canvas | `player/SquaredLyricsView.kt` draws inactive lines with white at roughly 35% opacity. Busy or pale artwork can reduce readability. A device check should establish the contrast with the actual Canvas scrim in portrait, landscape and full lyrics. |
 | Medium | Layout coverage | Squared episode and folder routes use the app's shared destinations. Some Squared translations remain missing. Validate the routes and text in a non-English locale before the next release. |
 | Low | Collection header | `screens/SquaredCollectionScreen.kt` remembers collapse in raw pixels while recomputing its range. If the available range shrinks after rotation or an inset change, a previously collapsed header can briefly be outside the new range. |
