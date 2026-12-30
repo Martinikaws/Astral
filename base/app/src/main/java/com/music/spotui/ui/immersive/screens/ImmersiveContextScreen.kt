@@ -938,7 +938,7 @@ private fun DownloadControl(p: ContextPageModel, onAskRemoveDownloads: () -> Uni
     val downloadedCount = downloadSummary.toInt()
     val busy = (downloadSummary ushr 32) != 0L
     val listKept = OfflineCollections.isDownloaded(p.uri)
-    LaunchedEffect(listKept, p.complete, p.tracks.size) { if (listKept && p.complete) OfflineCollections.sync(p) }
+    LaunchedEffect(listKept, p.complete, p.cut, p.tracks.size) { if (listKept && p.complete) OfflineCollections.sync(p) }
     DownloadCircle(downloadedCount, ids.size, busy, listKept, bar) {
         if (listKept) onAskRemoveDownloads()
         else DownloadAsk.start(context) { q ->

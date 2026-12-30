@@ -126,8 +126,8 @@ class Api constructor(
             return scope.async {
                 runCatching {
                     Graph.api.getLikedPage().first { it is Response.Success && it.data.complete || it is Response.Error }
-                        .let { (it as? Response.Success)?.data?.tracks }
-                }.getOrNull()?.also { if (tracks == null) tracks = it }
+                        .let { (it as? Response.Success)?.data }
+                }.getOrNull()?.also { if (tracks == null && !it.cut) tracks = it.tracks }?.tracks
             }.also { loading = it }
         }
 
@@ -135,19 +135,19 @@ class Api constructor(
          * [head] (the newest liked songs, from Spotify) then the rest of [known] after them.
          * A song unliked inside the head's span is gone from it, so it goes from the list too.
          */
-        /** True when [head] ends inside [known] (or is the whole list), so [merge] loses nothing. */
-        fun reaches(head: List<SongsModel>, known: List<SongsModel>): Boolean {
-            if (head.size < 50) return true
-            val last = head.last().spotifyTrackId
+        /** True when [head] ends inside [known] (or is the [whole] list), so [merge] loses nothing. */
+        fun reaches(head: List<SongsModel>, known: List<SongsModel>, whole: Boolean): Boolean {
+            if (whole) return true
+            val last = head.lastOrNull()?.spotifyTrackId ?: return false
             return known.any { it.spotifyTrackId == last }
         }
 
-        fun merge(head: List<SongsModel>, known: List<SongsModel>): List<SongsModel> {
+        fun merge(head: List<SongsModel>, known: List<SongsModel>, whole: Boolean): List<SongsModel> {
             val ids = head.mapTo(HashSet()) { it.spotifyTrackId }
             val lastHead = head.lastOrNull()?.spotifyTrackId
             // What came after the head's last song in the old list is older: kept as it was.
             val tailStart = known.indexOfFirst { it.spotifyTrackId == lastHead }.let { if (it < 0) known.size else it + 1 }
-            val tail = if (head.size < 50) emptyList() else known.drop(tailStart).filterNot { it.spotifyTrackId in ids }
+            val tail = if (whole) emptyList() else known.drop(tailStart).filterNot { it.spotifyTrackId in ids }
             return head + tail
         }
     }
@@ -843,7 +843,7 @@ class Api constructor(
      * with [full] (a pull-to-refresh), every page is read.
      */
     suspend fun getLikedPage(full: Boolean = false): Flow<Response<ContextPageModel>> = flow {
-        fun page(tracks: List<SongsModel>, complete: Boolean) = ContextPageModel(
+        fun page(tracks: List<SongsModel>, complete: Boolean, cut: Boolean = false) = ContextPageModel(
             uri = "spotify:collection:tracks",
             type = "liked",
             name = context.getString(R.string.collection_liked_songs_title),
@@ -853,6 +853,7 @@ class Api constructor(
             metaLine = context.resources.getQuantityString(R.plurals.liked_songs_header_metadata_text, tracks.size, tracks.size),
             tracks = tracks,
             complete = complete,
+            cut = cut,
         )
         if (LikedCache.tracks == null) LikedCache.tracks = withContext(Dispatchers.IO) { ScreenCache.liked.read() }
         LikedCache.tracks?.let { emit(Response.Success(page(it, true))) } ?: emit(Response.Loading())
@@ -865,8 +866,8 @@ class Api constructor(
                 // The list shown stays when Spotify cannot be reached.
                 if (head == null) return@flow
                 // A head that does not reach the list known (more than a page of new likes) cannot be merged.
-                if (LikedCache.reaches(head, known)) {
-                    val merged = LikedCache.merge(head, known)
+                if (LikedCache.reaches(head.items, known, isWhole(head))) {
+                    val merged = LikedCache.merge(head.items, known, isWhole(head))
                     LikedCache.tracks = merged
                     ScreenCache.liked.write(merged)
                     SongPlayer.registerLikedSongs(merged.map { it.url })
@@ -879,10 +880,15 @@ class Api constructor(
         // Cancellation must escape: emit() throws AbortFlowException (a CancellationException)
         // when the collector stops early (first { … }); catching it and emitting again
         // violates flow exception transparency and breaks Android Auto's firstResult.
-        val tracks = runCatching { allLiked { if (first) emit(Response.Success(page(it, false))) } }.getOrElse {
+        val (tracks, whole) = runCatching { allLiked { if (first) emit(Response.Success(page(it, false))) } }.getOrElse {
             if (it is CancellationException) throw it
             Log.e("Api", "getLikedPage failed", it)
             if (LikedCache.tracks == null) emit(Response.Error(context.getString(R.string.couldnt_load, context.getString(R.string.collection_liked_songs_title))))
+            return@flow
+        }
+        if (!whole) {
+            // Never kept as the list of liked songs; the list shown stays, as when Spotify cannot be reached.
+            if (LikedCache.tracks == null) emit(Response.Success(page(tracks, complete = true, cut = true)))
             return@flow
         }
         LikedCache.tracks = tracks
@@ -899,7 +905,11 @@ class Api constructor(
     suspend fun mergeLikedHead(): List<SongsModel>? = runCatching {
         if (!ready()) return null
         val head = likedHead()
-        val merged = LikedCache.merge(head, LikedCache.tracks.orEmpty())
+        val known = LikedCache.tracks.orEmpty()
+        val whole = isWhole(head)
+        // One page alone is not the list: kept as such, it would drop every older song (and its download).
+        if (!LikedCache.reaches(head.items, known, whole)) return null
+        val merged = LikedCache.merge(head.items, known, whole)
         LikedCache.tracks = merged
         withContext(Dispatchers.IO) { ScreenCache.liked.write(merged) }
         SongPlayer.registerLikedSongs(merged.map { it.url })
@@ -909,15 +919,22 @@ class Api constructor(
     private val LIKED_PAGE = 50
 
     /** The newest Liked Songs: one page of 50. */
-    private suspend fun likedHead(): List<SongsModel> =
-        api.library.likedTracks(0, 50).items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }
+    private suspend fun likedHead(): Page<SongsModel> = likedSongs(api.library.likedTracks(0, LIKED_PAGE))
 
-    private suspend fun allLiked(onPage: suspend (List<SongsModel>) -> Unit): List<SongsModel> {
-        fun songs(p: Page<app.myspoti.api.SavedTrack>) = Page(
-            p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }, p.offset, p.total, p.nextOffset,
-        )
+    /** [head] holds every liked song. A full page may have lost its next offset, a short one may only have an unreadable song. */
+    private fun isWhole(head: Page<SongsModel>) = head.nextOffset == null && head.items.size < LIKED_PAGE
+
+    private fun likedSongs(p: Page<app.myspoti.api.SavedTrack>) = Page(
+        p.items.map { songOf(it.track).copy(addedAt = it.addedAt.orEmpty()) }, p.offset, p.total, p.nextOffset,
+    )
+
+    /** Every liked song, and whether each page was read in full. */
+    private suspend fun allLiked(onPage: suspend (List<SongsModel>) -> Unit): Pair<List<SongsModel>, Boolean> {
         val first = readWithRetry(api.ready.value, ::ready) { api.library.likedTracks(0, LIKED_PAGE) }
-        return PagedFetch.inOrder(songs(first), LIKED_PAGE, fetch = { o -> songs(api.library.likedTracks(o, LIKED_PAGE)) }, onBatch = onPage)
+        val check = WholeCheck(first.total)
+        val all = PagedFetch.inOrder(check.seen(likedSongs(first)), LIKED_PAGE,
+            fetch = { o -> check.seen(likedSongs(api.library.likedTracks(o, LIKED_PAGE))) }, onBatch = onPage)
+        return all to check.whole
     }
 
     /**
@@ -951,11 +968,15 @@ class Api constructor(
             emit(Response.Success(saved))
         }
         if (!readyToRead()) { if (saved == null) emit(Response.Error(notSignedIn())); return@flow }
-        val (album, tracks) = runCatching {
+        val (album, tracks, whole) = runCatching {
             coroutineScope {
                 val a = async { readWithRetry(api.ready.value, ::ready) { api.catalog.album(uri) } }
                 val first = readWithRetry(api.ready.value, ::ready) { api.catalog.albumTracks(uri, 0, 50) }
-                a.await() to PagedFetch.inOrder(first, 50, fetch = { o -> api.catalog.albumTracks(uri, o, 50) })
+                val found = a.await()
+                // Another provider's album does not always say how many songs it has.
+                val check = WholeCheck(if (onSpotify) found.trackCount else first.total)
+                val all = PagedFetch.inOrder(check.seen(first), 50, fetch = { o -> check.seen(api.catalog.albumTracks(uri, o, 50)) })
+                Triple(found, all, check.whole)
             }
         }.getOrElse {
             if (it is CancellationException) throw it
@@ -981,10 +1002,11 @@ class Api constructor(
             metaLine = listOf(type, dateLabel(album.releaseDate)).filter { it.isNotBlank() }.joinToString(" • "),
             explicit = songs.any { it.explicit },
             tracks = songs,
+            cut = !whole,
             footer = albumFooter(album),
         )
         // Written before the first emit: a collector that only wants the first page stops the flow there.
-        if (onSpotify) {
+        if (onSpotify && whole) {
             ScreenCache.albumPage(albumId).write(page)
             ScreenCache.pruneAlbumPages(ALBUM_PAGES_KEPT)
         }
@@ -992,7 +1014,7 @@ class Api constructor(
         val avatar = firstArtist?.let { runCatching { api.catalog.artist(it.uri) }.getOrNull() }?.images?.let(::cover).orEmpty()
         if (avatar.isNotBlank() && avatar != page.ownerAvatar) {
             val withAvatar = page.copy(ownerAvatar = avatar)
-            if (onSpotify) ScreenCache.albumPage(albumId).write(withAvatar)
+            if (onSpotify && whole) ScreenCache.albumPage(albumId).write(withAvatar)
             emit(Response.Success(withAvatar))
         }
     }
@@ -1042,7 +1064,8 @@ class Api constructor(
         // playlist took about two minutes (tester report).
         val songs = ArrayList<SongsModel>()
         var failed = false
-        var totalsMatch = false
+        // Null while the songs kept in memory are used: they come from a full read.
+        var check: WholeCheck? = null
         fun publish(done: Boolean): Response<ContextPageModel> {
             SongPlayer.registerContext(songs.map { it.url }, uri)
             val total = songs.sumOf { it.durationMs.toLong() }
@@ -1055,9 +1078,9 @@ class Api constructor(
             val meta = listOf(saves, durationAndCount).filter { it.isNotBlank() }.joinToString(" • ")
             // A playlist without a cover of its own shows the mosaic of its songs' albums, as in the official app.
             val cover = header.coverUri.ifBlank { com.music.spotui.ui.components.mosaicCoverFor(songs.take(200).map { it.coverUri }) }
-            val page = header.copy(coverUri = cover, metaLine = meta, tracks = songs.toList(), complete = done)
-            // Partial GraphQL data can look like a successful last page.
-            if (done && !failed && totalsMatch) {
+            val cut = failed || check?.whole == false
+            val page = header.copy(coverUri = cover, metaLine = meta, tracks = songs.toList(), complete = done, cut = cut)
+            if (done && !cut && check != null) {
                 PlaylistFresh.put(uri, page.tracks)
                 if (page.tracks.size in 1..PagePrefetch.MAX_TRACKS) {
                     ScreenCache.page(playlistId).write(page)
@@ -1073,20 +1096,20 @@ class Api constructor(
         }
         val first = firstPage.await().getOrElse { if (it is CancellationException) throw it; failed = true; null }
         if (first != null) {
-            totalsMatch = first.total == pl.trackCount
+            val pages = WholeCheck(pl.trackCount).also { it.seen(first) }
+            check = pages
             songs += withDeviceFiles(first.items.map(::songOf))
             val offsets = generateSequence(first.nextOffset) { (it + PLAYLIST_PAGE).takeIf { n -> n < first.total } }.toList()
             emit(publish(done = offsets.isEmpty()))
             if (offsets.isNotEmpty()) {
                 val gate = kotlinx.coroutines.sync.Semaphore(PLAYLIST_PARALLEL)
                 coroutineScope {
-                    // A list cut short here would also drop its missing songs from the downloads.
                     val jobs = offsets.map { o -> async(Dispatchers.IO) { gate.withPermit { runCatching { readWithRetry(api.ready.value, ::ready) { api.playlists.tracks(uri, o, PLAYLIST_PAGE) } }.getOrNull() } } }
                     var lastEmit = System.currentTimeMillis()
                     for ((i, job) in jobs.withIndex()) {
                         val page = job.await()
                         if (page == null) { failed = true; jobs.drop(i + 1).forEach { it.cancel() }; break }
-                        if (page.total != first.total) totalsMatch = false
+                        pages.seen(page)
                         songs += withDeviceFiles(page.items.map(::songOf))
                         val last = i == jobs.lastIndex
                         if (last || System.currentTimeMillis() - lastEmit >= PLAYLIST_EMIT_MS) {
@@ -1094,7 +1117,7 @@ class Api constructor(
                         }
                     }
                 }
-                // A page that failed: what came before it stays, marked complete so nothing waits.
+                // A page that failed: what came before it stays, marked complete so nothing waits, and cut so no download is deleted for it.
                 if (failed && songs.isNotEmpty()) emit(publish(done = true))
             }
         }

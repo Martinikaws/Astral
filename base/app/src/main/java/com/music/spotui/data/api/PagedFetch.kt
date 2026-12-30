@@ -18,6 +18,18 @@ internal suspend fun <T> readWithRetry(pageReady: Boolean, waitForReady: suspend
         request()
     }
 
+/** Whether the pages of a list, each passed through [seen], can be the whole of its [total] songs. */
+internal class WholeCheck(private val total: Int) {
+    @Volatile var whole = true
+        private set
+
+    // Partial data reads like a last page: its total is missing (another number), or it has no song before the end.
+    fun <T> seen(page: Page<T>): Page<T> {
+        if (page.total != total || (page.items.isEmpty() && page.offset < total)) whole = false
+        return page
+    }
+}
+
 internal object PagedFetch {
     // Mappers can skip rows, so a short mapped list with a next offset still has more pages.
     suspend fun <T> inOrder(

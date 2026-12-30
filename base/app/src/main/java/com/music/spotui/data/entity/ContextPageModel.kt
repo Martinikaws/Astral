@@ -15,6 +15,8 @@ data class ContextPageModel(
     val explicit: Boolean = false,
     val tracks: List<SongsModel> = emptyList(),
     val complete: Boolean = true,
+    /** Loading ended ([complete]), but part of the list could not be read: a song not in [tracks] may still be in the list. */
+    val cut: Boolean = false,
     /** A Spotify Blend: its page shows the members and the taste match. */
     val isBlend: Boolean = false,
     /** A member who is not the owner and may leave (`canCancelMembership`). */

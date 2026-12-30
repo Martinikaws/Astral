@@ -2,6 +2,12 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
+## Unreleased
+
+### Fixed
+
+- Downloaded songs are no longer removed when part of a playlist, an album or Liked Songs fails to load. New songs are still downloaded, and songs that left the list are removed after the next full load. If Spotify returns a downloaded list as empty, its songs stay until you remove the download yourself.
+
 ## v1.2.3
 
 Brings back two things that v1.2.1 had removed. Not tested on a phone yet.
