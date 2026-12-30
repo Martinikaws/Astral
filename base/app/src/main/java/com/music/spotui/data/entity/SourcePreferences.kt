@@ -9,7 +9,7 @@ internal enum class PlaybackSource(val key: String) {
         is PlaybackRoute.Spotify ->
             if (this == YOUTUBE_MUSIC) SourceDecision.UNAVAILABLE else SourceDecision.EXISTING_PLAYBACK
         is PlaybackRoute.YouTube ->
-            if (this == SPOTIFY) SourceDecision.UNAVAILABLE else SourceDecision.EXPLICIT_YOUTUBE_HANDOFF
+            if (this == SPOTIFY) SourceDecision.UNAVAILABLE else SourceDecision.EXISTING_PLAYBACK
     }
 
     /** Context-only Spotify requests still count as Spotify even when no track key is available. */
@@ -25,7 +25,6 @@ internal enum class PlaybackSource(val key: String) {
 
 internal enum class SourceDecision {
     EXISTING_PLAYBACK,
-    EXPLICIT_YOUTUBE_HANDOFF,
     UNAVAILABLE,
 }
 

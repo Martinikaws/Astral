@@ -10,8 +10,8 @@ class SourcePreferencesTest {
         val spotify = PlaybackRoute.Spotify("0123456789ABCDEFGHIJKL")
         val youtube = PlaybackRoute.YouTube("123456789ab")
         assertEquals(SourceDecision.EXISTING_PLAYBACK, PlaybackSource.FOLLOW_TRACK.decision(spotify))
-        assertEquals(SourceDecision.EXPLICIT_YOUTUBE_HANDOFF, PlaybackSource.FOLLOW_TRACK.decision(youtube))
-        assertEquals(SourceDecision.EXPLICIT_YOUTUBE_HANDOFF, PlaybackSource.YOUTUBE_MUSIC.decision(youtube))
+        assertEquals(SourceDecision.EXISTING_PLAYBACK, PlaybackSource.FOLLOW_TRACK.decision(youtube))
+        assertEquals(SourceDecision.EXISTING_PLAYBACK, PlaybackSource.YOUTUBE_MUSIC.decision(youtube))
         assertEquals(SourceDecision.UNAVAILABLE, PlaybackSource.YOUTUBE_MUSIC.decision(spotify))
         assertEquals(SourceDecision.UNAVAILABLE, PlaybackSource.SPOTIFY.decision(youtube))
         PlaybackSource.entries.forEach { assertEquals(SourceDecision.EXISTING_PLAYBACK, it.decision(null)) }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import app.myspoti.engine.R
 import com.music.spotui.data.entity.PlaybackRoute
 import com.music.spotui.data.entity.PlaybackSource
+import com.music.spotui.data.entity.SourceDecision
 import com.music.spotui.data.entity.YouTubePlayerLinks
 import com.music.spotui.data.preferences.SourceSettings
 
@@ -128,7 +129,10 @@ internal fun PlaybackSourceSettings() {
                 TextButton(enabled = route != null, onClick = {
                     route?.let {
                         enteringLink = false
-                        com.music.spotui.di.SongPlayer.playSong(it.uri, context = context, alone = true)
+                        // A pasted link carries no title or cover, so it keeps the visible video player.
+                        if (SourceSettings.playback.decision(it) == SourceDecision.UNAVAILABLE) {
+                            Toast.makeText(context, R.string.source_track_unavailable, Toast.LENGTH_SHORT).show()
+                        } else SourceHandoff.pending = it
                     }
                 }) { Text(stringResource(R.string.source_youtube_link_continue)) }
             },
