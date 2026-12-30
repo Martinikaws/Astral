@@ -2,11 +2,18 @@
 
 > **Two channels.** Stable releases (`v1.0.x`) install as `app.astral`. Beta releases are GitHub pre-releases (`v1.2.x-beta.N`) and install as a separate app, **Astral Beta** (`app.astral.beta`). Beta version numbers run ahead of the stable ones because the beta gets changes first; a higher beta number does not mean the stable app is outdated. The two apps can be installed side by side and do not share settings or sign-in.
 
-## Unreleased
+## v1.2.3-beta.1
+
+Brings back two things that earlier 1.2.x versions had removed. Not tested on a phone yet.
 
 ### Fixed
 
 - YouTube songs play in Astral's own player again, as in v1.1.13: in the background, without a pop-up, and in queues that mix Spotify and YouTube. Since v1.2.1-beta.2 they opened a dialog with a video or YouTube Music instead. A video link pasted in the playback settings still opens the visible video player.
+- The next two songs in the queue are saved ahead of time again while Spotify's own stream plays, so they are on the device if the connection drops. v1.2.1 had stopped this. The song that is already streaming is not downloaded a second time. Data Saver still turns it off on mobile data.
+
+### Good to know
+
+- Saving songs ahead uses more data: each saved song is a download on top of Spotify's stream, also on mobile data unless Data Saver is on.
 
 ## v1.2.2 and v1.2.2-beta.1
 
