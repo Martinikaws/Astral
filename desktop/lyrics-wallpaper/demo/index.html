@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astral lyrics wallpaper demo</title>
+<!--STYLE-->
+</head>
+<body>
+<main id="wallpaper" aria-label="Lyrics wallpaper"></main>
+<div id="own" hidden>No word timings for this song, so your own wallpaper shows here.</div>
+<form id="panel" aria-label="Demo controls">
+  <h1>Lyrics wallpaper demo</h1>
+  <label>Song <select id="song"></select></label>
+  <fieldset><legend>Style</legend><div id="styles"></div></fieldset>
+  <label>Position <input id="seek" type="range" min="0" step="10" value="0"></label>
+  <div class="row"><button id="play" type="button">Pause</button><button id="hide" type="button">Hide controls (H)</button></div>
+  <label class="check"><input id="calm" type="checkbox"> Reduced motion</label>
+  <p id="info" aria-live="off"></p>
+</form>
+<!--SCRIPT-->
+</body>
+</html>
