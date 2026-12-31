@@ -1,0 +1,21 @@
+{
+  "name": "@astral/lyrics-wallpaper",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc",
+    "test": "node --test test/*.test.ts",
+    "test:browser": "node test/browser.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/big-shoulders": "^6.0.3",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
